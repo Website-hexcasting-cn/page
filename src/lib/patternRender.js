@@ -205,7 +205,7 @@ export function patternToSvg(startDir, angles, opts = {}) {
   }
 
   const svg =
-    `<svg viewBox="0 0 ${w.toFixed(1)} ${h.toFixed(1)}" xmlns="http://www.w3.org/2000/svg" role="img" preserveAspectRatio="xMidYMid meet">` +
+    `<svg width="${w.toFixed(1)}" height="${h.toFixed(1)}" viewBox="0 0 ${w.toFixed(1)} ${h.toFixed(1)}" xmlns="http://www.w3.org/2000/svg" role="img" preserveAspectRatio="xMidYMid meet">` +
     `<rect width="100%" height="100%" fill="${PALETTE.bg}" rx="6"/>` +
     gridPat +
     glowLines +

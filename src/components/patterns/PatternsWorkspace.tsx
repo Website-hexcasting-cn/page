@@ -167,7 +167,7 @@ function LazyPatternThumb({ pattern }: { pattern: PatternRecord }) {
   return (
     <div
       ref={hostRef}
-      className="shrink-0 w-[72px] h-[72px] flex items-center justify-center rounded-xl bg-[#121626] border border-purple-400/25 p-1 overflow-hidden [&_svg]:max-w-full [&_svg]:max-h-full [&_svg]:w-auto [&_svg]:h-auto"
+      className="shrink-0 w-[72px] h-[72px] flex items-center justify-center rounded-xl bg-[#121626] border border-purple-400/25 p-1 overflow-hidden [&_svg]:block [&_svg]:w-full [&_svg]:h-full"
       dangerouslySetInnerHTML={svg ? { __html: svg } : undefined}
     />
   );
@@ -288,7 +288,10 @@ function PatternDetailBody({
           <canvas ref={canvasRef} className="max-w-full h-auto block" />
         ) : (
           <div
-            className="inline-flex items-center justify-center max-w-full [&_svg]:max-w-full [&_svg]:h-auto"
+            className="flex w-full items-center justify-center [&_svg]:block [&_svg]:w-full [&_svg]:h-auto [&_svg]:max-h-[260px]"
+            style={{
+              maxWidth: `${Math.min(340, Math.max(180, Math.ceil(svgResult.width)))}px`,
+            }}
             dangerouslySetInnerHTML={{ __html: svgResult.svg }}
           />
         )}
