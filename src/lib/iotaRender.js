@@ -130,60 +130,7 @@ const SQRT3 = Math.sqrt(3);
 // HexMod 官方 coordToPx：x = size * √3 * (q + r/2)，y = size * 1.5 * r
 const coordToPx = (q, r, size) => [size * (SQRT3 * q + SQRT3 / 2 * r), size * 1.5 * r];
 
-export function patternToSvg(startDir, angles, opts = {}) {
-  const size = opts.size ?? 14;            // 每格间距（px）
-  const dotColor = opts.dotColor ?? '#c8b7dc';
-  const lineColor = opts.lineColor ?? '#9db8ff';   // 鲜明浅蓝（HexMod 图案色系）
-  const dotR = opts.dotR ?? 2.2;                   // 节点圆点加大
-  const strokeW = opts.strokeWidth ?? Math.max(2.5, size * 0.22); // 加粗笔画
-  const showGrid = opts.grid ?? true;              // 是否画背景网格点阵（列表内关闭）
-
-  const pts = patternPoints(startDir, angles);
-  const px = pts.map(([q, r]) => coordToPx(q, r, size));
-
-  // 居中
-  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-  for (const [x, y] of px) {
-    if (x < minX) minX = x; if (x > maxX) maxX = x;
-    if (y < minY) minY = y; if (y > maxY) maxY = y;
-  }
-  const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
-  const pad = size * 1.2;
-  const w = (maxX - minX) + pad * 2, h = (maxY - minY) + pad * 2;
-
-  // 网格点阵：覆盖图案外接六边形区域
-  const grid = [];
-  const radius = Math.max(2, Math.ceil(Math.max(w, h) / size));
-  for (let q = -radius; q <= radius; q++) {
-    for (let r = -radius; r <= radius; r++) {
-      const [gx, gy] = coordToPx(q, r, size);
-      const x = gx - cx + w / 2;
-      const y = gy - cy + h / 2;
-      if (x >= 0 && x <= w && y >= 0 && y <= h) grid.push([x, y]);
-    }
-  }
-
-  const path = px.map(([x, y], i) =>
-    (i === 0 ? `M ${x - cx + w / 2} ${y - cy + h / 2}` : `L ${x - cx + w / 2} ${y - cy + h / 2}`)
-  ).join(' ');
-
-  const dots = px.map(([x, y]) =>
-    `<circle cx="${(x - cx + w / 2).toFixed(2)}" cy="${(y - cy + h / 2).toFixed(2)}" r="${dotR}" fill="${lineColor}"/>`
-  ).join('');
-
-  const gridDots = showGrid ? grid.map(([x, y]) =>
-    `<circle cx="${x.toFixed(2)}" cy="${y.toFixed(2)}" r="0.8" fill="${dotColor}"/>`
-  ).join('') : '';
-
-  return {
-    svg: `<svg viewBox="0 0 ${w.toFixed(1)} ${h.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" xmlns="http://www.w3.org/2000/svg" role="img">` +
-      gridDots +
-      `<path d="${path}" stroke="${lineColor}" stroke-width="${strokeW}" stroke-linecap="round" stroke-linejoin="round" fill="none"/>` +
-      dots +
-      `</svg>`,
-    width: w, height: h,
-  };
-}
+export { patternToSvg } from './patternRender.js';
 
 // ---------- 统一入口：iota 字符串 → { kind, ... } ----------
 /** 按括号深度分割顶层逗号（支持 vec:{}/pattern{}/嵌套 iota:[...]） */
@@ -516,6 +463,7 @@ function replaceTextNode(node) {
   let m;
   let last = 0;
   const frag = document.createDocumentFragment();
+  const patternSpans = [];
   let changed = false;
   while ((m = re.exec(text)) !== null) {
     const value = m[0];
@@ -526,12 +474,13 @@ function replaceTextNode(node) {
     span.dataset.size = '14';
     span.textContent = '…';
     frag.appendChild(span);
+    patternSpans.push(span);
     last = m.index + value.length;
     changed = true;
   }
   if (changed) {
     frag.appendChild(document.createTextNode(text.slice(last)));
     node.parentNode.replaceChild(frag, node);
-    frag.querySelectorAll('.iota-pattern').forEach((s) => renderIotaSpan(s));
+    patternSpans.forEach((s) => renderIotaSpan(s));
   }
 }

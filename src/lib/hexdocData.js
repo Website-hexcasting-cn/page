@@ -14,12 +14,27 @@ export const EXTRA_PACKAGES = [
     'hexdoc-miehex',
 ];
 
+/** PyPI 已 404 / 无图案的空包，拉取时跳过（仍可能出现在旧 HexBug-data 依赖列表中） */
+export const PYPI_SKIP_PACKAGES = new Set([
+    'hexdoc-complexhex',
+    'hexdoc-efhexs',
+    'hexdoc-ephemera',
+    'hexdoc-hextended',
+    'hexdoc-hexxyskies',
+    'hexdoc-overevaluate',
+    'hexdoc-scryglass',
+]);
+
 export async function fetchPyPIJson(pkg) {
-    const res = await fetch(PYPI_JSON_URL(pkg), {
-        headers: { 'User-Agent': USER_AGENT },
+    const opts = {
         cache: 'no-store',
         signal: AbortSignal.timeout(45_000),
-    });
+    };
+    // 浏览器禁止自定义 User-Agent；仅 Node/构建脚本发送
+    if (typeof window === 'undefined') {
+        opts.headers = { 'User-Agent': USER_AGENT };
+    }
+    const res = await fetch(PYPI_JSON_URL(pkg), opts);
     if (!res.ok) throw new Error(`HTTP ${res.status} ${pkg}`);
     return res.json();
 }
@@ -36,7 +51,7 @@ export async function getHexBugDependencies() {
 /** 构建与页面刷新共用：HexBug-data 依赖 + 额外包，去重 */
 export async function getPatternPackages() {
     const deps = await getHexBugDependencies();
-    return [...new Set([...deps, ...EXTRA_PACKAGES])];
+    return [...new Set([...deps, ...EXTRA_PACKAGES])].filter((pkg) => !PYPI_SKIP_PACKAGES.has(pkg));
 }
 
 /** 取包在 PyPI 上的最新版本 wheel（不走缓存） */
@@ -156,8 +171,12 @@ export function loadLangFiles(zip) {
 export function resolveName(pattern, langs) {
     const names = {};
     const keys = [];
-    if (pattern.rawId) keys.push(`hexcasting.action.${pattern.rawId}`);
+    if (pattern.rawId) {
+        keys.push(`hexcasting.action.${pattern.rawId}`);
+        keys.push(`hexcasting.action.book.${pattern.rawId}`);
+    }
     keys.push(`hexcasting.action.${pattern.id}`);
+    keys.push(`hexcasting.action.book.${pattern.id}`);
     if (typeof pattern.display_name === 'string') keys.push(pattern.display_name);
     for (const [lang, table] of Object.entries(langs)) {
         for (const key of keys) {
@@ -191,7 +210,7 @@ export function extractPatternsFromWheel(bytes, pkg) {
                 const nsMatch = rawId.match(/^([a-z0-9_]+):/);
                 const ns = nsMatch ? nsMatch[1] : null; // 注册名命名空间（各 mod 自己的，不一定是 hexcasting）
                 const id = rawId.replace(/^[a-z0-9_]+:/i, '');
-                return {
+                const row = {
                     id,
                     ns,
                     modid: modpostfix,
@@ -199,7 +218,10 @@ export function extractPatternsFromWheel(bytes, pkg) {
                     startDir: toStartDir(p),
                     angles: toAngles(p),
                     names: resolveName({ id, rawId, display_name: p.display_name }, langs),
+                    is_per_world: Boolean(p.is_per_world),
                 };
+                if (p.args != null) row.args = p.args;
+                return row;
             })
             .filter((p) => p.id),
         langs: Object.keys(langs).sort(),
