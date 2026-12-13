@@ -12,8 +12,11 @@ import {
     getHexBugDependencies,
     fetchLatestPatternRelease,
     EXTRA_PACKAGES,
+    PYPI_SKIP_PACKAGES,
     USER_AGENT,
 } from '../src/lib/hexdocData.js';
+import { enrichPattern, PATTERN_SCHEMA_VERSION } from '../src/lib/patternEnrich.js';
+import { pinyin } from 'pinyin-pro';
 import { extractPatternEntries } from '../src/lib/bookScrape.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -154,8 +157,10 @@ if (booksOnly) {
     console.log(`  HexBug-data v${mainInfo.info?.version}`);
     const hexDeps = await getHexBugDependencies();
     // 合并用户自己的包（去重）
-    const allDeps = [...new Set([...hexDeps, ...EXTRA_PACKAGES])];
-    console.log(`  hexdoc-* 依赖：${hexDeps.length} 个 + 额外 ${EXTRA_PACKAGES.length} 个 = ${allDeps.length} 个`);
+    const allDeps = [...new Set([...hexDeps, ...EXTRA_PACKAGES])].filter((pkg) => !PYPI_SKIP_PACKAGES.has(pkg));
+    const skippedDead = [...new Set([...hexDeps, ...EXTRA_PACKAGES])].filter((pkg) => PYPI_SKIP_PACKAGES.has(pkg));
+    console.log(`  hexdoc-* 依赖：${hexDeps.length} 个 + 额外 ${EXTRA_PACKAGES.length} 个 = ${allDeps.length} 个可拉取` +
+        (skippedDead.length ? `（跳过 ${skippedDead.length} 个失效包）` : ''));
 
     for (const dep of allDeps) {
         console.log(`  … ${dep}`);
@@ -189,10 +194,12 @@ for (const pkg of bookPkgs) {
 }
 
 allPatterns.sort((a, b) => a.pkg.localeCompare(b.pkg) || a.id.localeCompare(b.id));
+allPatterns = allPatterns.map((p) => enrichPattern(p, { pinyinFn: pinyin }));
 const allLangs = [...new Set(allPatterns.flatMap((p) => Object.keys(p.names)))].sort();
 const descCount = allPatterns.filter((p) => p.desc).length;
 
 const meta = {
+    schemaVersion: PATTERN_SCHEMA_VERSION,
     source: 'PyPI HexBug-data + hexdoc 网页书',
     updatedAt: new Date().toISOString(),
     total: allPatterns.length,
@@ -200,6 +207,7 @@ const meta = {
     langs: allLangs,
     withDesc: descCount,
     books: new Set(allPatterns.filter((p) => p.desc).map((p) => p.pkg)).size,
+    skippedPackages: [...PYPI_SKIP_PACKAGES],
 };
 
 mkdirSync(OUT_DIR, { recursive: true });

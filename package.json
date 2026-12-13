@@ -6,18 +6,22 @@
     "node": ">=22.12.0"
   },
   "scripts": {
-    "dev": "astro dev",
+    "dev": "astro dev --host 0.0.0.0 --port 4321",
     "build": "node scripts/fetch-hexdoc-patterns.mjs --if-missing && astro build",
     "preview": "astro preview",
     "fetch:patterns": "node scripts/fetch-hexdoc-patterns.mjs",
+    "enrich:patterns": "node scripts/enrich-pattern-data.mjs",
     "astro": "astro"
   },
   "dependencies": {
     "astro": "^7.2.0",
-    "pako": "^3.0.1"
+    "minisearch": "^7.2.0",
+    "pako": "^3.0.1",
+    "simplex-noise": "^4.0.3"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.10",
+    "pinyin-pro": "^3.29.5",
     "typescript": "^7.0.2"
   }
 }
