@@ -148,16 +148,34 @@ function splitTopLevel(s) {
   return out;
 }
 
-/** 解析 hexguide 便携 iota 语法（无 iota: 前缀的内容）：double:/vec:{}/pattern{}/null/iota:[...] */
+/** 解析 hexguide 便携 iota 语法（无 iota: 前缀的内容）：double:/double()/boolean()/vec:{}/vec3()/pattern{}/null/garbage/iota:[...] */
 export function parsePortable(raw) {
   if (raw === 'null') return { kind: 'null' };
+  if (raw === 'garbage') return { kind: 'garbage' };
   if (raw === 'true') return { kind: 'boolean', value: true };
   if (raw === 'false') return { kind: 'boolean', value: false };
+  if (raw.startsWith('boolean(') && raw.endsWith(')')) {
+    const inner = raw.slice(8, -1).trim().toLowerCase();
+    if (inner === 'true') return { kind: 'boolean', value: true };
+    if (inner === 'false') return { kind: 'boolean', value: false };
+    return null;
+  }
   if (raw.startsWith('double:')) {
     const v = parseFloat(raw.slice(7));
     return Number.isNaN(v) ? null : { kind: 'double', value: v };
   }
+  if (raw.startsWith('double(') && raw.endsWith(')')) {
+    const v = parseFloat(raw.slice(7, -1));
+    return Number.isNaN(v) ? null : { kind: 'double', value: v };
+  }
   if (raw.startsWith('vec:{') && raw.endsWith('}')) {
+    const parts = raw.slice(5, -1).split(',').map((s) => parseFloat(s.trim()));
+    if (parts.length === 3 && parts.every((n) => !Number.isNaN(n))) {
+      return { kind: 'vec3', x: parts[0], y: parts[1], z: parts[2] };
+    }
+    return null;
+  }
+  if (raw.startsWith('vec3(') && raw.endsWith(')')) {
     const parts = raw.slice(5, -1).split(',').map((s) => parseFloat(s.trim()));
     if (parts.length === 3 && parts.every((n) => !Number.isNaN(n))) {
       return { kind: 'vec3', x: parts[0], y: parts[1], z: parts[2] };

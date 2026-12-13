@@ -1,0 +1,81 @@
+name: Update Pattern Data
+
+on:
+  schedule:
+    - cron: "0 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fetch:
+    name: Fetch HexDoc Patterns
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Fetch latest hexdoc patterns
+        run: node scripts/fetch-hexdoc-patterns.mjs
+
+      - name: Verify schema and non-regression
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const pats = JSON.parse(fs.readFileSync("public/pattern-data/patterns.json", "utf8"));
+            const meta = JSON.parse(fs.readFileSync("public/pattern-data/meta.json", "utf8"));
+            if (!Array.isArray(pats) || pats.length < 1000) {
+              throw new Error("Pattern count too low: " + (pats?.length ?? 0));
+            }
+            for (const p of pats.slice(0, 50)) {
+              if (!p.id || !p.modid || !Array.isArray(p.angles) || !p.canonicalKey) {
+                throw new Error("Malformed pattern entry: " + JSON.stringify(p));
+              }
+            }
+            console.log("Pattern check ok:", pats.length, "packages:", meta.packages);
+          '
+
+      - name: Upload pattern-data artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pattern-data
+          path: public/pattern-data
+          retention-days: 3
+
+  open-pr:
+    name: Create Pattern Update PR
+    needs: fetch
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download pattern-data artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: pattern-data
+          path: public/pattern-data
+
+      - name: Open Pull Request if changed
+        uses: peter-evans/create-pull-request@v7
+        with:
+          commit-message: "chore(patterns): 定时同步 hexdoc 图案数据"
+          title: "chore(patterns): 定时同步 hexdoc 图案数据"
+          body: |
+            由 `update-patterns.yml` 自动从 PyPI `HexBug-data` 及其依赖与网页书同步最新图案数据。
+          branch: chore/update-pattern-data
+          delete-branch: true

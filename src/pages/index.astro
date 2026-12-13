@@ -3,360 +3,143 @@ import BaseLayout from '../layouts/baseLayout.astro';
 import { getCollection } from 'astro:content';
 
 const posts = (await getCollection('posts')).sort((a, b) => b.data.date.getTime() - a.data.date.getTime());
-const recentPosts = posts.slice(0, 4);
+const recentPosts = posts.slice(0, 6);
 ---
 <BaseLayout title="阿卡夏图书馆——咒法学中文网">
-    <main>
-        <section class="hero">
-            <div class="hero-cover">
-                <img
-                    src="/assets/horizontalCover.png"
-                    alt="阿卡夏图书馆——咒法学中文网"
-                    data-vertical="/assets/verticalCover.png"
-                    data-horizontal="/assets/horizontalCover.png"
-                />
-            </div>
-            <div class="hero-content">
-                <h1 class="hero-title">阿卡夏图书馆</h1>
-                <p class="hero-desc">咒法学（Hex Casting）中文资料站，收录教程、故事和施法研究。</p>
-                <div class="hero-actions">
-                    <a href="/posts/" class="hero-btn hero-btn-primary">浏览文章</a>
-                    <a href="/posts/casting/" class="hero-btn hero-btn-ghost">入门指南</a>
-                </div>
-            </div>
-        </section>
+  <main class="mx-auto w-full max-w-[1320px] px-4 py-8 sm:px-6 lg:py-12 space-y-12">
+    <!-- Hero -->
+    <section class="relative overflow-hidden rounded-3xl border border-[var(--border)] bg-[var(--card)] p-6 shadow-sm sm:p-10">
+      <div class="pointer-events-none absolute -top-24 -right-24 h-72 w-72 rounded-full bg-[var(--brand)]/12 blur-3xl"></div>
+      <div class="pointer-events-none absolute -bottom-24 -left-24 h-72 w-72 rounded-full bg-purple-400/10 blur-3xl"></div>
+      <div class="relative grid grid-cols-1 gap-8 items-center lg:grid-cols-[1.15fr_1fr]">
+        <div class="overflow-hidden rounded-2xl border border-[var(--border)] bg-slate-950/5 dark:bg-slate-950/40">
+          <img
+            src="/assets/horizontalCover.png"
+            alt="阿卡夏图书馆——咒法学中文网"
+            data-vertical="/assets/verticalCover.png"
+            data-horizontal="/assets/horizontalCover.png"
+            class="w-full h-auto block object-contain"
+          />
+        </div>
 
-        <section class="recent">
-            <div class="recent-head">
-                <h2 class="recent-title">最近文章</h2>
-                <a href="/posts/" class="recent-more">查看全部 <span aria-hidden="true">→</span></a>
-            </div>
-            <div class="post-grid">
-                {
-                    recentPosts.length > 0 ? (
-                        recentPosts.map((post, index) => (
-                            <article class="post-card">
-                                <div class="post-card-accent" style={`background: hsl(${280 + index * 30}, 45%, 55%)`} />
-                                <div class="post-card-body">
-                                    <div class="post-card-meta-top">
-                                        <time class="post-card-date">{post.data.date.toLocaleDateString('zh-CN')}</time>
-                                        <span class="post-card-dot">·</span>
-                                        <span class="post-card-label">文章</span>
-                                    </div>
-                                    <h3 class="post-card-title">
-                                        <a href={`/posts/${post.id}/`}>{post.data.title}</a>
-                                    </h3>
-                                    {post.data.description && <p class="post-card-excerpt">{post.data.description}</p>}
-                                </div>
-                            </article>
-                        ))
-                    ) : (
-                        <p class="empty">暂无文章</p>
-                    )
-                }
-            </div>
-        </section>
-    </main>
+        <div class="space-y-5 text-center lg:text-left">
+          <div class="inline-flex items-center gap-2 rounded-full border border-[var(--brand-border)] bg-[var(--brand-soft)] px-3 py-1 text-xs font-semibold text-[var(--brand)]">
+            Hex Casting 中文资料与全模组图案百科
+          </div>
+          <h1 class="text-3xl font-bold tracking-tight text-[var(--ink)] sm:text-4xl leading-tight">
+            阿卡夏图书馆
+          </h1>
+          <p class="text-base text-[var(--ink-muted)] leading-relaxed max-w-xl mx-auto lg:mx-0">
+            收录《咒法学》原版与五十余款附属的图案百科、交互画板反查、Iota 可视化渲染、施法策略手记与系统化中文教程。
+          </p>
+          <div class="flex flex-wrap items-center justify-center lg:justify-start gap-3 pt-1">
+            <a
+              href="/patterns/"
+              class="inline-flex items-center justify-center rounded-xl bg-[var(--brand)] px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-[var(--brand-hover)] transition-all"
+            >
+              图案检索工具
+            </a>
+            <a
+              href="/posts/casting/"
+              class="inline-flex items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface)] px-5 py-2.5 text-sm font-semibold text-[var(--ink)] hover:border-[var(--brand-border)] hover:text-[var(--brand)] transition-all"
+            >
+              新手入门指南
+            </a>
+            <a
+              href="/posts/"
+              class="inline-flex items-center justify-center rounded-xl px-4 py-2.5 text-sm font-semibold text-[var(--ink-muted)] hover:text-[var(--brand)] transition-colors"
+            >
+              全部文章 →
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 核心功能卡片 -->
+    <section class="grid grid-cols-1 gap-4 md:grid-cols-3">
+      <a href="/patterns/" class="group rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 hover:border-[var(--brand-border)] hover:shadow-sm transition-all">
+        <div class="text-xs font-semibold text-[var(--brand)] mb-1.5">交互反查</div>
+        <h2 class="text-base font-bold text-[var(--ink)] group-hover:text-[var(--brand)] transition-colors">画板描图 & 多维筛选</h2>
+        <p class="mt-1.5 text-sm text-[var(--ink-muted)] leading-relaxed">
+          支持六边形网格连续描画、中文拼音首字母、跨模组同形冲突提示与矢量/流光双预览。
+        </p>
+      </a>
+
+      <a href="/posts/" class="group rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 hover:border-[var(--brand-border)] hover:shadow-sm transition-all">
+        <div class="text-xs font-semibold text-[var(--brand)] mb-1.5">系统教程</div>
+        <h2 class="text-base font-bold text-[var(--ink)] group-hover:text-[var(--brand)] transition-colors">咒法手记与机制解析</h2>
+        <p class="mt-1.5 text-sm text-[var(--ink-muted)] leading-relaxed">
+          从零基础施法环境、栈操作到元运行、托特/赫尔墨斯与高阶法术策略手记。
+        </p>
+      </a>
+
+      <a href="/iota-demo/" class="group rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 hover:border-[var(--brand-border)] hover:shadow-sm transition-all">
+        <div class="text-xs font-semibold text-[var(--brand)] mb-1.5">实时预览</div>
+        <h2 class="text-base font-bold text-[var(--ink)] group-hover:text-[var(--brand)] transition-colors">Iota 内联渲染引擎</h2>
+        <p class="mt-1.5 text-sm text-[var(--ink-muted)] leading-relaxed">
+          支持 Ascii85 NBT、便携语法与嵌套列表，在文章与调试页内即时绘出高清晰图案。
+        </p>
+      </a>
+    </section>
+
+    <!-- 最近文章 -->
+    <section class="space-y-5">
+      <div class="flex items-baseline justify-between gap-4">
+        <h2 class="text-xl font-bold tracking-tight text-[var(--ink)]">最近文章</h2>
+        <a href="/posts/" class="text-sm font-medium text-[var(--brand)] hover:underline">
+          查看全部 ({posts.length}) →
+        </a>
+      </div>
+      {recentPosts.length > 0 ? (
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {recentPosts.map((post) => (
+            <a
+              href={`/posts/${post.id}/`}
+              class="group flex flex-col justify-between rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 hover:border-[var(--brand-border)] hover:-translate-y-0.5 hover:shadow-sm transition-all"
+            >
+              <div>
+                <div class="flex items-center gap-2 text-xs text-[var(--ink-faint)] mb-2">
+                  <time>{post.data.date.toLocaleDateString('zh-CN')}</time>
+                  <span>·</span>
+                  <span class="text-[var(--brand)] font-medium">{post.data.author}</span>
+                </div>
+                <h3 class="text-base font-bold text-[var(--ink)] group-hover:text-[var(--brand)] transition-colors leading-snug">
+                  {post.data.title}
+                </h3>
+                {post.data.description && (
+                  <p class="mt-2 text-sm text-[var(--ink-muted)] line-clamp-2 leading-relaxed">
+                    {post.data.description}
+                  </p>
+                )}
+              </div>
+              <div class="mt-4 text-xs font-semibold text-[var(--brand)]">
+                继续阅读 →
+              </div>
+            </a>
+          ))}
+        </div>
+      ) : (
+        <div class="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--card)] p-10 text-center text-sm text-[var(--ink-muted)]">
+          暂无文章
+        </div>
+      )}
+    </section>
+  </main>
 </BaseLayout>
 
-<style>
-    main {
-        width: 100%;
-        max-width: var(--container-max);
-        margin: 0 auto;
-        padding: var(--space-xl) var(--space-lg) var(--space-2xl);
-        display: flex;
-        flex-direction: column;
-        gap: var(--space-2xl);
-    }
-
-    /* Hero 区：桌面左右布局，移动端纵向 */
-    .hero {
-        display: grid;
-        grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
-        gap: var(--space-xl);
-        align-items: center;
-        background: rgba(255, 255, 255, 0.06);
-        border: 1px solid rgba(255, 255, 255, 0.12);
-        border-radius: var(--radius-lg);
-        padding: var(--space-xl);
-        box-shadow: var(--shadow-md);
-    }
-
-    .hero-cover {
-        width: 100%;
-        border-radius: var(--radius-md);
-        overflow: hidden;
-        background: rgba(0, 0, 0, 0.15);
-    }
-
-    .hero-cover img {
-        width: 100%;
-        height: auto;
-        display: block;
-        object-fit: contain;
-    }
-
-    .hero-content {
-        color: #ffffff;
-    }
-
-    .hero-title {
-        font-size: 2rem;
-        font-weight: 700;
-        letter-spacing: 0.04em;
-        margin-bottom: var(--space-sm);
-        line-height: 1.25;
-    }
-
-    .hero-desc {
-        color: rgba(255, 255, 255, 0.88);
-        font-size: 1rem;
-        line-height: 1.7;
-        margin-bottom: var(--space-lg);
-    }
-
-    .hero-actions {
-        display: flex;
-        flex-wrap: wrap;
-        gap: var(--space-sm);
-    }
-
-    .hero-btn {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        padding: 10px 20px;
-        border-radius: var(--radius-sm);
-        font-size: 0.95rem;
-        font-weight: 600;
-        text-decoration: none;
-        transition: transform var(--transition-base), background var(--transition-base), color var(--transition-base);
-        cursor: pointer;
-    }
-
-    .hero-btn-primary {
-        background: #ffffff;
-        color: var(--color-primary);
-    }
-    .hero-btn-primary:hover {
-        background: var(--color-primary-soft);
-        transform: translateY(-1px);
-    }
-
-    .hero-btn-ghost {
-        background: transparent;
-        color: #ffffff;
-        border: 1px solid rgba(255, 255, 255, 0.6);
-    }
-    .hero-btn-ghost:hover {
-        background: rgba(255, 255, 255, 0.12);
-        border-color: #ffffff;
-        transform: translateY(-1px);
-    }
-
-    /* 最近文章区 */
-    .recent {
-        display: flex;
-        flex-direction: column;
-        gap: var(--space-lg);
-    }
-
-    .recent-head {
-        display: flex;
-        align-items: baseline;
-        justify-content: space-between;
-        gap: var(--space-md);
-        flex-wrap: wrap;
-    }
-
-    .recent-title {
-        font-size: 1.35rem;
-        font-weight: 700;
-        color: #ffffff;
-        letter-spacing: 0.03em;
-    }
-
-    .recent-more {
-        color: rgba(255, 255, 255, 0.9);
-        text-decoration: none;
-        font-size: 0.92rem;
-        font-weight: 500;
-        transition: color var(--transition-base), gap var(--transition-base);
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-    }
-    .recent-more:hover {
-        color: #ffffff;
-        gap: 8px;
-    }
-
-    .post-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-        gap: var(--space-md);
-    }
-
-    .post-card {
-        display: flex;
-        background: #ffffff;
-        border-radius: var(--radius-md);
-        padding: var(--space-lg);
-        box-shadow: var(--shadow-sm);
-        transition: transform var(--transition-base), box-shadow var(--transition-base);
-        overflow: hidden;
-    }
-    .post-card:hover {
-        transform: translateY(-2px);
-        box-shadow: var(--shadow-md);
-    }
-
-    .post-card-accent {
-        flex-shrink: 0;
-        width: 3px;
-        border-radius: 2px;
-        margin-right: var(--space-md);
-        align-self: stretch;
-    }
-
-    .post-card-body {
-        flex: 1;
-        min-width: 0;
-    }
-
-    .post-card-meta-top {
-        display: flex;
-        align-items: center;
-        gap: var(--space-sm);
-        margin-bottom: 6px;
-    }
-
-    .post-card-date {
-        color: var(--color-text-faint);
-        font-size: 0.8rem;
-    }
-
-    .post-card-dot {
-        color: var(--color-border);
-        font-weight: 700;
-    }
-
-    .post-card-label {
-        color: var(--color-primary);
-        font-size: 0.78rem;
-        font-weight: 600;
-        letter-spacing: 0.04em;
-    }
-
-    .post-card-title {
-        font-size: 1.08rem;
-        font-weight: 600;
-        line-height: 1.45;
-        margin-bottom: 6px;
-    }
-    .post-card-title a {
-        color: var(--color-text);
-        text-decoration: none;
-        transition: color var(--transition-base);
-    }
-    .post-card-title a:hover {
-        color: var(--color-primary);
-    }
-
-    .post-card-excerpt {
-        color: var(--color-text-muted);
-        font-size: 0.9rem;
-        line-height: 1.65;
-        display: -webkit-box;
-        -webkit-line-clamp: 2;
-        line-clamp: 2;
-        -webkit-box-orient: vertical;
-        overflow: hidden;
-    }
-
-    .empty {
-        color: rgba(255, 255, 255, 0.85);
-        text-align: center;
-        padding: var(--space-xl) 0;
-        grid-column: 1 / -1;
-        background: rgba(255, 255, 255, 0.06);
-        border-radius: var(--radius-md);
-    }
-
-    /* 平板 */
-    @media screen and (max-width: 1024px) {
-        main {
-            padding: var(--space-lg) var(--space-md) var(--space-xl);
-            gap: var(--space-xl);
-        }
-        .hero {
-            grid-template-columns: 1fr;
-            padding: var(--space-lg);
-            gap: var(--space-lg);
-        }
-        .hero-cover {
-            max-width: 480px;
-            margin: 0 auto;
-        }
-        .hero-title {
-            font-size: 1.75rem;
-        }
-        .hero-content {
-            text-align: center;
-        }
-        .hero-actions {
-            justify-content: center;
-        }
-    }
-
-    /* 移动端 */
-    @media screen and (max-width: 600px) {
-        main {
-            padding: var(--space-md) var(--space-md) var(--space-lg);
-            gap: var(--space-lg);
-        }
-        .hero {
-            padding: var(--space-md);
-            border-radius: var(--radius-md);
-        }
-        .hero-title {
-            font-size: 1.5rem;
-        }
-        .hero-desc {
-            font-size: 0.95rem;
-        }
-        .hero-btn {
-            flex: 1;
-            min-width: 0;
-            padding: 10px 16px;
-        }
-        .recent-title {
-            font-size: 1.2rem;
-        }
-        .post-grid {
-            grid-template-columns: 1fr;
-            gap: var(--space-sm);
-        }
-        .post-card {
-            padding: var(--space-md);
-        }
-    }
-</style>
-
 <script>
-    function setCover() {
-        const imgs = document.querySelectorAll<HTMLImageElement>('img[data-horizontal][data-vertical]');
-        const isMobile = window.innerWidth < 768;
-        imgs.forEach((img) => {
-            img.src = isMobile ? img.dataset.vertical! : img.dataset.horizontal!;
-        });
-    }
-
-    setCover();
-    let resizeTimer: number | undefined;
-    window.addEventListener('resize', () => {
-        window.clearTimeout(resizeTimer);
-        resizeTimer = window.setTimeout(setCover, 150);
+  function setCover() {
+    const imgs = document.querySelectorAll<HTMLImageElement>('img[data-horizontal][data-vertical]');
+    const isMobile = window.innerWidth < 768;
+    imgs.forEach((img) => {
+      img.src = isMobile ? img.dataset.vertical! : img.dataset.horizontal!;
     });
+  }
+  setCover();
+  let resizeTimer: number | undefined;
+  window.addEventListener('resize', () => {
+    window.clearTimeout(resizeTimer);
+    resizeTimer = window.setTimeout(setCover, 150);
+  });
 </script>

@@ -1,0 +1,241 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --surface: #f8f6fb;
+  --surface-elevated: #ffffff;
+  --surface-soft: #f2eef8;
+  --card: #ffffff;
+  --ink: #1b1526;
+  --ink-muted: #5a526b;
+  --ink-faint: #7b728d;
+  --border: #e5dfef;
+  --brand: #7e3af2;
+  --brand-hover: #6c2bd9;
+  --brand-soft: #f3ecfc;
+  --brand-border: #d9c7f7;
+  --amethyst: #914b97;
+  --slate-board: #121626;
+}
+
+.dark {
+  --surface: #0b0e18;
+  --surface-elevated: #131829;
+  --surface-soft: #1a2138;
+  --card: #131829;
+  --ink: #eef0f8;
+  --ink-muted: #a6aec8;
+  --ink-faint: #7d86a4;
+  --border: #252c44;
+  --brand: #b784f7;
+  --brand-hover: #c9a2fa;
+  --brand-soft: rgba(183, 132, 247, 0.14);
+  --brand-border: rgba(183, 132, 247, 0.34);
+  --amethyst: #c57fd1;
+  --slate-board: #0f1322;
+}
+
+@theme inline {
+  --color-surface: var(--surface);
+  --color-surface-elevated: var(--surface-elevated);
+  --color-surface-soft: var(--surface-soft);
+  --color-card: var(--card);
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-ink-faint: var(--ink-faint);
+  --color-border: var(--border);
+  --color-brand: var(--brand);
+  --color-brand-hover: var(--brand-hover);
+  --color-brand-soft: var(--brand-soft);
+  --color-brand-border: var(--brand-border);
+  --color-amethyst: var(--amethyst);
+  --color-slate-board: var(--slate-board);
+}
+
+@layer base {
+  html {
+    line-height: 1.75;
+    scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    color-scheme: light;
+  }
+
+  html.dark {
+    color-scheme: dark;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+      "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", "Helvetica Neue",
+      Helvetica, Arial, sans-serif;
+    background-color: var(--surface);
+    color: var(--ink);
+    min-height: 100vh;
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  body > main {
+    flex: 1;
+    min-height: 0;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--brand);
+    outline-offset: 2px;
+  }
+}
+
+/* ---------- Iota 内联图案与类型渲染（浅/深双主题 WCAG 对比度修复） ---------- */
+.iota-pattern {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+  margin: 0 3px;
+}
+
+.iota-pattern svg {
+  display: block;
+  max-width: none;
+  height: 1.65em;
+  width: auto;
+  border-radius: 5px;
+  box-shadow: 0 1px 4px rgba(18, 22, 38, 0.16);
+}
+
+.iota-pattern .iota-error {
+  color: #dc2626;
+  font-style: italic;
+}
+
+.dark .iota-pattern .iota-error {
+  color: #f87171;
+}
+
+.iota-pattern .iota-double {
+  color: #15803d;
+  font-family: "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.dark .iota-pattern .iota-double {
+  color: #4ade80;
+}
+
+.iota-pattern .iota-boolean {
+  font-family: "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.iota-pattern .iota-boolean.iota-true {
+  color: #15803d;
+}
+
+.dark .iota-pattern .iota-boolean.iota-true {
+  color: #4ade80;
+}
+
+.iota-pattern .iota-boolean.iota-false {
+  color: #dc2626;
+}
+
+.dark .iota-pattern .iota-boolean.iota-false {
+  color: #f87171;
+}
+
+.iota-pattern .iota-vec {
+  color: #dc2626;
+  font-family: "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.dark .iota-pattern .iota-vec {
+  color: #f87171;
+}
+
+.iota-pattern .iota-null {
+  color: #64748b;
+  font-family: "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  font-weight: 700;
+}
+
+.dark .iota-pattern .iota-null {
+  color: #94a3b8;
+}
+
+.iota-pattern .iota-garbage {
+  color: #64748b;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 1px;
+}
+
+.dark .iota-pattern .iota-garbage {
+  color: #94a3b8;
+}
+
+.iota-pattern .iota-list {
+  color: #7e22ce;
+  font-family: "Noto Sans SC", "Microsoft YaHei", sans-serif;
+  font-weight: 600;
+}
+
+.dark .iota-pattern .iota-list {
+  color: #d8b4fe;
+}
+
+.iota-pattern .iota-label {
+  color: #5b21b6;
+  background: #f3ecfc;
+  border: 1px solid #d9c7f7;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.85em;
+  padding: 0 5px;
+  border-radius: 5px;
+}
+
+.dark .iota-pattern .iota-label {
+  color: #ddd6fe;
+  border-color: rgba(167, 139, 250, 0.4);
+  background: rgba(139, 92, 246, 0.16);
+}
+
+.iota-list {
+  white-space: nowrap;
+}
+
+.iota-list svg {
+  display: inline-block;
+  height: 1.1em;
+  width: auto;
+  vertical-align: middle;
+  margin: 0 2px;
+}
+
+.iota-list .iota-comma {
+  color: #7e22ce;
+  margin: 0 2px;
+  font-weight: 700;
+}
+
+.dark .iota-list .iota-comma {
+  color: #d8b4fe;
+}

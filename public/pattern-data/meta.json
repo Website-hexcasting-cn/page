@@ -1,7 +1,8 @@
 {
+  "schemaVersion": 2,
   "source": "PyPI HexBug-data + hexdoc 网页书",
-  "updatedAt": "2026-12-13T11:37:44.168Z",
-  "total": 1319,
+  "updatedAt": "2026-12-13T12:42:07.468Z",
+  "total": 1457,
   "packages": 55,
   "langs": [
     "de_de",
@@ -10,11 +11,12 @@
     "fr_fr",
     "ja_jp",
     "ko_kr",
+    "lzh",
     "pl_pl",
     "ru_ru",
     "zh_cn"
   ],
-  "withDesc": 543,
-  "books": 12,
-  "schemaVersion": 2
+  "withDesc": 685,
+  "books": 17,
+  "skippedPackages": []
 }

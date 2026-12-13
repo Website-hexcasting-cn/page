@@ -181,22 +181,24 @@ export function parseSignatureQuery(q) {
   return null;
 }
 
-/** 同角度签名跨模组碰撞：anglesSig → modid[] */
+/** 同形图案碰撞：canonicalKey → Array<{ reg, modid, names }>（仅保留 ≥ 2 个图案的形状键） */
 export function buildSignatureCollisions(patterns) {
   const map = new Map();
   for (const p of patterns) {
-    const sig = signatureChars(p.angles);
-    if (!sig) continue;
-    const list = map.get(sig);
+    const key = p.canonicalKey || canonicalKey(p.startDir, p.angles);
+    if (!key) continue;
+    const reg = p.ns ? `${p.ns}:${p.id}` : p.id;
+    const entry = { reg, modid: p.modid, names: p.names || {} };
+    const list = map.get(key);
     if (list) {
-      if (!list.includes(p.modid)) list.push(p.modid);
+      if (!list.some((x) => x.reg === reg)) list.push(entry);
     } else {
-      map.set(sig, [p.modid]);
+      map.set(key, [entry]);
     }
   }
   const collisions = new Map();
-  for (const [sig, mods] of map) {
-    if (mods.length > 1) collisions.set(sig, mods);
+  for (const [key, entries] of map) {
+    if (entries.length > 1) collisions.set(key, entries);
   }
   return collisions;
 }
