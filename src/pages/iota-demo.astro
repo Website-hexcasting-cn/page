@@ -1,96 +1,107 @@
 ---
 import BaseLayout from '../layouts/baseLayout.astro';
-import IotaPattern from '../components/IotaPattern.astro';
-
-// 内置示例（全类型 + hexguide 便携语法）
-const demos = [
-    { name: '图案', value: 'iota:hexguide:get_caster.json' },
-    { name: '数字', value: 'iota:hexguide:double0.json' },
-    { name: '向量', value: 'iota:hexguide:vec0.json' },
-    { name: 'Null', value: 'iota:hexguide:null0.json' },
-    { name: '垃圾', value: 'iota:hexguide:garbage0.json' },
-    { name: '布尔', value: 'iota:hexguide:bool0.json' },
-    { name: '列表', value: 'iota:hexguide:list0.json' },
-    { name: '便携图案', value: 'iota:pattern{NORTH_EAST,qqaeaae}' },
-    { name: '便携列表', value: 'iota:[double:1, vec:{2,3,4}, null]' },
-    { name: '便携布尔', value: 'iota:[true, false]' },
-];
 ---
+<BaseLayout title="Iota 渲染演示——阿卡夏图书馆">
+    <main class="demo-main">
+        <div class="demo-card">
+            <h1 class="demo-title">Iota 渲染演示</h1>
+            <p class="demo-lead">
+                在页面正文或输入框中写入 <code>iota:...</code> 语法即可渲染为图案或图标。
+            </p>
 
-<BaseLayout title="Iota 图案渲染测试——咒法学中文网">
-    <main style="max-width: 860px; margin: 0 auto; padding: 2rem 1rem; color: #e6d9f0;">
-        <h1 style="color:#fff;">iota: 图案渲染测试</h1>
-        <p style="color:#c8b7dc;">
-            在下方输入 <code style="background:rgba(0,0,0,.3);padding:1px 5px;border-radius:4px;">iota:&lt;a85&gt;</code>
-            或 <code style="background:rgba(0,0,0,.3);padding:1px 5px;border-radius:4px;">iota:&lt;ns&gt;:&lt;name&gt;.json</code>，
-            即可实时渲染为图案 / Iota 图标。
-        </p>
+            <section class="demo-section">
+                <h2>输入试一试</h2>
+                <div class="demo-input-row">
+                    <input id="iota-input" type="text" class="demo-input"
+                        value="iota:pattern{NORTH_EAST,qaq}"
+                        placeholder="输入 iota:pattern{NORTH_EAST,qaq} 或 iota:double(3.14)…" />
+                    <button id="iota-go" type="button" class="demo-btn">渲染</button>
+                </div>
+                <div id="iota-out" class="demo-out"></div>
+            </section>
 
-        <div style="display:flex;gap:.5rem;margin:1rem 0;">
-            <input
-                id="iota-input"
-                type="text"
-                placeholder="iota:hexguide:get_caster.json 或 iota:&lt;a85&gt;"
-                style="flex:1;padding:.6rem .8rem;border-radius:8px;border:1px solid #6d4c8a;background:rgba(0,0,0,.25);color:#fff;font-family:monospace;"
-            />
-            <button
-                id="iota-go"
-                style="padding:.6rem 1.2rem;border-radius:8px;border:none;background:#914b97;color:#fff;cursor:pointer;"
-            >渲染</button>
-        </div>
-
-        <div id="iota-output" style="min-height:180px;padding:1rem;border:1px dashed #6d4c8a;border-radius:12px;background:rgba(0,0,0,.18);display:flex;align-items:center;justify-content:center;"></div>
-
-        <h2 style="color:#fff;margin-top:2rem;">内置示例</h2>
-        <div style="display:flex;flex-wrap:wrap;gap:1.2rem;margin-top:1rem;">
-            {
-                demos.map((d) => (
-                    <div style="text-align:center;">
-                        <div style="background:rgba(0,0,0,.2);border:1px solid #6d4c8a;border-radius:12px;padding:1rem;display:inline-block;">
-                            <IotaPattern value={d.value} size={16} />
-                        </div>
-                        <div style="margin-top:.4rem;color:#c8b7dc;font-size:13px;">{d.name}</div>
-                    </div>
-                ))
-            }
-        </div>
-
-        <h2 style="color:#fff;margin-top:2rem;">文章内嵌示例（组件用法）</h2>
-        <p style="color:#c8b7dc;">
-            在文章里写 <code style="background:rgba(0,0,0,.3);padding:1px 5px;border-radius:4px;">&lt;IotaPattern value="iota:hexguide:get_caster.json" /&gt;</code>
-            即可内嵌图案：
-        </p>
-        <div style="display:flex;gap:1rem;align-items:center;background:rgba(0,0,0,.2);border-radius:12px;padding:1rem;">
-            <IotaPattern value="iota:hexguide:get_caster.json" size={14} />
-            <IotaPattern value="iota:hexguide:custom_aq.json" size={14} />
-            <IotaPattern value="iota:hexguide:vec0.json" size={14} />
+            <section class="demo-section">
+                <h2>常见示例</h2>
+                <ul class="demo-examples">
+                    <li>意识之精思：iota:pattern{NORTH_EAST,qaq}</li>
+                    <li>数值：iota:double(3.14)</li>
+                    <li>布尔：iota:boolean(true) / iota:boolean(false)</li>
+                    <li>向量：iota:vec3(0,1,0)</li>
+                    <li>空值 / 垃圾：iota:null / iota:garbage</li>
+                </ul>
+            </section>
         </div>
     </main>
 </BaseLayout>
 
+<style>
+    .demo-main {
+        max-width: var(--container-narrow, 760px);
+        margin: 0 auto;
+        padding: var(--space-xl) var(--space-lg) var(--space-2xl);
+        width: 100%;
+    }
+    .demo-card {
+        background: #fff;
+        border-radius: var(--radius-lg);
+        box-shadow: var(--shadow-md);
+        padding: var(--space-xl);
+    }
+    .demo-title { font-size: 1.6rem; color: var(--color-primary); margin-bottom: var(--space-sm); }
+    .demo-lead { color: var(--color-text-muted); line-height: 1.7; margin-bottom: var(--space-lg); }
+    .demo-section { margin-top: var(--space-lg); }
+    .demo-section h2 { font-size: 1.05rem; color: var(--color-primary); margin-bottom: var(--space-sm); }
+    .demo-input-row { display: flex; gap: var(--space-sm); }
+    .demo-input {
+        flex: 1; padding: 10px 12px; border: 1px solid var(--color-border);
+        border-radius: var(--radius-sm); font-family: monospace; font-size: 0.92rem;
+    }
+    .demo-btn {
+        padding: 10px 18px; border: none; border-radius: var(--radius-sm);
+        background: var(--color-primary); color: #fff; font-weight: 600; cursor: pointer;
+    }
+    .demo-out {
+        margin-top: var(--space-md); padding: var(--space-md);
+        background: var(--color-bg-soft); border-radius: var(--radius-sm);
+        min-height: 54px; display: flex; align-items: center;
+    }
+    .demo-examples { padding-left: 1.2rem; line-height: 2.2; color: var(--color-text); }
+</style>
+
 <script>
     const input = document.getElementById('iota-input') as HTMLInputElement;
     const go = document.getElementById('iota-go') as HTMLButtonElement;
-    const out = document.getElementById('iota-output') as HTMLDivElement;
+    const out = document.getElementById('iota-out') as HTMLElement;
 
-    // 简单复用 IotaPattern 的渲染逻辑：动态创建容器并触发
+    function showError(holder: HTMLElement, msg: string) {
+        holder.textContent = '';
+        const span = document.createElement('span');
+        span.className = 'iota-error';
+        span.textContent = msg;
+        holder.appendChild(span);
+    }
+
     async function renderInput() {
         const value = input.value.trim();
-        if (!value) { out.innerHTML = '<span style="color:#c8b7dc;">输入 iota:... 试试</span>'; return; }
-        // 动态插入 IotaPattern 对应的 DOM 并手动渲染
-        const holder = document.createElement('div');
-        holder.className = 'iota-pattern';
-        holder.dataset.iota = value;
-        holder.dataset.size = '16';
-        holder.innerHTML = '<span class="iota-loading">…</span>';
-        out.innerHTML = '';
+        if (!value) {
+            out.textContent = '';
+            const hint = document.createElement('span');
+            hint.style.color = '#999';
+            hint.textContent = '输入 iota:... 语法开始预览';
+            out.appendChild(hint);
+            return;
+        }
+        const holder = document.createElement('span');
+        const loading = document.createElement('span');
+        loading.className = 'iota-loading';
+        loading.textContent = '…';
+        holder.appendChild(loading);
+        out.textContent = '';
         out.appendChild(holder);
-
         try {
             const { parseIotaString, renderIotaHtml, extractIotaFromSnbt, fetchResourceSnbt } =
                 await import('../lib/iotaRender');
             const loadEl = holder.querySelector('.iota-loading') as HTMLElement;
-            // iotaRender.js 无类型注解（返回 any），这里定义最小结构以消除隐式 any
             type ParsedIota = {
                 kind: 'error' | 'resource' | 'pattern' | 'double' | 'boolean' | 'vec3' | 'null' | 'garbage' | 'list' | 'unknown';
                 label?: string;
@@ -120,10 +131,11 @@ const demos = [
             }
         } catch (e) {
             const msg = e instanceof Error ? e.message : String(e);
-            holder.innerHTML = `<span class="iota-error">${msg}</span>`;
+            showError(holder, msg);
         }
     }
 
     go.addEventListener('click', renderInput);
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') renderInput(); });
+    renderInput();
 </script>

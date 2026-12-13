@@ -14,16 +14,22 @@ export const EXTRA_PACKAGES = [
     'hexdoc-miehex',
 ];
 
-/** PyPI 已 404 / 无图案的空包，拉取时跳过（仍可能出现在旧 HexBug-data 依赖列表中） */
-export const PYPI_SKIP_PACKAGES = new Set([
-    'hexdoc-complexhex',
-    'hexdoc-efhexs',
-    'hexdoc-ephemera',
-    'hexdoc-hextended',
-    'hexdoc-hexxyskies',
-    'hexdoc-overevaluate',
-    'hexdoc-scryglass',
-]);
+/**
+ * 未发布到 PyPI、但上游 HexBug/data/pyproject.toml 固定了 commit SHA 的直链 wheel。
+ * 构建脚本可直接拉取；浏览器端若受 CORS 限制会自动回退至站内静态数据。
+ */
+export const DIRECT_WHEEL_URLS = {
+    'hexdoc-complexhex': 'https://github.com/kineticneticat/ComplexHex/raw/51cf2bbac7183cd6b4be360f205bd20d99d56952/docs/v/latest/0.1.x/dist/hexdoc_complexhex-0.1.6.1.0.dev0-py3-none-any.whl',
+    'hexdoc-efhexs': 'https://github.com/miyucomics/efhexs/raw/4c3503aac60e7c0ab4b21b1aafddbb00a0ccfcb4/docs/v/latest/main/dist/hexdoc_efhexs-1.0.0.1.0.0-py3-none-any.whl',
+    'hexdoc-ephemera': 'https://github.com/beholderface/Ephemera/raw/74e80eddd991059785eede8435981716480b69ae/docs/v/latest/1.20.1/dist/hexdoc_ephemera-0.3.0.1.0.dev0-py3-none-any.whl',
+    'hexdoc-hextended': 'https://github.com/abilliontrillionstars/hextended-staves/raw/0e6e0a61b7f4d3e79761b216cfebc1141e19b30b/docs/v/latest/main/dist/hexdoc_hextended-2.0.1.1.0.dev0-py3-none-any.whl',
+    'hexdoc-hexxyskies': 'https://github.com/TechTastic/HexxySkies/raw/8ff07da666f74a334264c449a42e4e237cc3da7a/docs/v/latest/master/dist/hexdoc_hexxyskies-2.0.2.2.0.dev0-py3-none-any.whl',
+    'hexdoc-overevaluate': 'https://github.com/miyucomics/overevaluate/raw/6c92a93c51fd966cf3709468f0a126c746ae85ba/docs/v/latest/main/dist/hexdoc_overevaluate-1.0.0.1.0.0-py3-none-any.whl',
+    'hexdoc-scryglass': 'https://github.com/miyucomics/scryglass/raw/2b414d0ba9e9c0770c8b13bb01a67398630a4690/docs/v/latest/main/dist/hexdoc_scryglass-1.0.0.1.0.0-py3-none-any.whl',
+};
+
+/** 保留导出以兼容旧脚本；7 个非 PyPI 模组已改由 DIRECT_WHEEL_URLS 拉取 */
+export const PYPI_SKIP_PACKAGES = new Set();
 
 export async function fetchPyPIJson(pkg) {
     const opts = {
@@ -48,14 +54,24 @@ export async function getHexBugDependencies() {
         .filter((n) => n && n.startsWith('hexdoc-'));
 }
 
-/** 构建与页面刷新共用：HexBug-data 依赖 + 额外包，去重 */
+/** 构建与页面刷新共用：HexBug-data 依赖 + 额外包 + 直链包，去重 */
 export async function getPatternPackages() {
     const deps = await getHexBugDependencies();
-    return [...new Set([...deps, ...EXTRA_PACKAGES])].filter((pkg) => !PYPI_SKIP_PACKAGES.has(pkg));
+    const merged = [...new Set([...deps, ...EXTRA_PACKAGES, ...Object.keys(DIRECT_WHEEL_URLS)])];
+    return merged.filter((pkg) => !PYPI_SKIP_PACKAGES.has(pkg));
+}
+
+function versionFromWheelUrl(url) {
+    const m = String(url).match(/-([0-9][^/-]*)-py\d/i);
+    return m ? m[1] : 'direct';
 }
 
 /** 取包在 PyPI 上的最新版本 wheel（不走缓存） */
 export async function getLatestWheel(pkg) {
+    if (DIRECT_WHEEL_URLS[pkg]) {
+        const url = DIRECT_WHEEL_URLS[pkg];
+        return { url, version: versionFromWheelUrl(url) };
+    }
     const info = await fetchPyPIJson(pkg);
     const version = info.info?.version ?? 'unknown';
     const files = (info.urls?.length ? info.urls : info.releases?.[version]) || [];
@@ -94,11 +110,18 @@ export function listWheelReleases(info) {
 
 /**
  * 从最新发布的 wheel 提取图案。
- * 若最新 wheel 没打进 patterns.hexdoc.json，则继续往更早的发布找，并在 skipped 里记下被跳过的版本。
+ * 优先走 DIRECT_WHEEL_URLS（如上游 HexBug 固定的 7 个直链模组）；
+ * 否则查 PyPI，若最新 wheel 没打进 patterns.hexdoc.json，则往更早的发布找。
  * @param {string} pkg
  * @param {(url: string) => Promise<ArrayBuffer|Uint8Array>} fetchBytes
  */
 export async function fetchLatestPatternRelease(pkg, fetchBytes) {
+    if (DIRECT_WHEEL_URLS[pkg]) {
+        const url = DIRECT_WHEEL_URLS[pkg];
+        const bytes = await fetchBytes(url);
+        const extracted = extractPatternsFromWheel(bytes, pkg);
+        return { ...extracted, version: versionFromWheelUrl(url), skipped: [] };
+    }
     const info = await fetchPyPIJson(pkg);
     const releases = listWheelReleases(info);
     if (!releases.length) throw new Error(`no wheel for ${pkg} ${info.info?.version ?? 'unknown'}`);
@@ -140,10 +163,10 @@ export function loadLangFiles(zip) {
     for (const [name, data] of zip) {
         const m = name.match(/assets\/([^/]+)\/lang\/([^/]+)\.json5?$/);
         if (!m) continue;
-        const [, mod, tail] = m;
-        const base = tail.replace(/\.json5?$/, ''); // 去 .json / .json5 后缀
+        const [, , tail] = m;
+        const base = tail.replace(/\.json5?$/, '');
         let lang = base;
-        if (base.endsWith('.flatten')) lang = base.slice(0, -'.flatten'.length); // en_us.flatten → en_us
+        if (base.endsWith('.flatten')) lang = base.slice(0, -'.flatten'.length);
         if (!lang) continue;
         let table;
         try {
@@ -156,7 +179,6 @@ export function loadLangFiles(zip) {
             else langs[lang] = Object.assign(langs[lang] || {}, table);
         }
     }
-    // flatten（键已是点路径）为对应语言补缺
     for (const [lang, table] of Object.entries(flatten)) {
         if (!langs[lang]) langs[lang] = table;
         else {
@@ -206,9 +228,9 @@ export function extractPatternsFromWheel(bytes, pkg) {
     return {
         patterns: patterns
             .map((p) => {
-                const rawId = String(p.id ?? ''); // 原始 id（带命名空间前缀，如 "hexal:foo"，lang 键用它）
+                const rawId = String(p.id ?? '');
                 const nsMatch = rawId.match(/^([a-z0-9_]+):/);
-                const ns = nsMatch ? nsMatch[1] : null; // 注册名命名空间（各 mod 自己的，不一定是 hexcasting）
+                const ns = nsMatch ? nsMatch[1] : null;
                 const id = rawId.replace(/^[a-z0-9_]+:/i, '');
                 const row = {
                     id,
