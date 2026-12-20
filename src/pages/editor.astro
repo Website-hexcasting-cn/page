@@ -1,0 +1,19 @@
+---
+import BaseLayout from '../layouts/baseLayout.astro';
+import { HexEditor } from '@hexcasting-cn/hex-editor';
+---
+<BaseLayout
+  title="教程编辑器——阿卡夏图书馆"
+  description="零后端纯前端咒法学教程 Markdown 编辑器，支持图案搜索与手绘板插图、手册引用、全类型 Iota 与交互式栈推演实时预览。"
+>
+  <main class="min-w-0">
+    <HexEditor
+      client:only="react"
+      patternsUrl="/pattern-data/patterns.json"
+      bookEntriesUrl="/pattern-data/book-entries.json"
+      patternUrlBase="/patterns"
+      githubRepo="Website-hexcasting-cn/page"
+      githubPostsPath="src/content/posts"
+    />
+  </main>
+</BaseLayout>

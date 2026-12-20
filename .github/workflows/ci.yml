@@ -42,14 +42,18 @@ jobs:
         run: |
           node -e '
             const fs = require("node:fs");
-            for (const f of ["dist/index.html", "dist/patterns/index.html", "dist/iota-demo/index.html", "dist/posts/index.html"]) {
+            for (const f of ["dist/index.html", "dist/patterns/index.html", "dist/editor/index.html", "dist/iota-demo/index.html", "dist/posts/index.html"]) {
               if (!fs.existsSync(f)) throw new Error("Missing build output: " + f);
             }
             const patterns = JSON.parse(fs.readFileSync("public/pattern-data/patterns.json", "utf8"));
             if (!Array.isArray(patterns) || patterns.length < 500) {
               throw new Error("Invalid patterns.json count: " + (patterns?.length ?? 0));
             }
-            console.log("Verified dist pages and patterns:", patterns.length);
+            const books = JSON.parse(fs.readFileSync("public/pattern-data/book-entries.json", "utf8"));
+            if (!Array.isArray(books) || books.length < 200) {
+              throw new Error("Invalid book-entries.json count: " + (books?.length ?? 0));
+            }
+            console.log("Verified dist pages, patterns:", patterns.length, "book entries:", books.length);
           '
 
       - name: Upload built site artifact

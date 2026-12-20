@@ -1,0 +1,536 @@
+// @hexcasting-cn/hex-editor — 零后端纯前端教程编辑器主组件
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { marked } from 'marked';
+import { EditorState, Compartment } from '@codemirror/state';
+import { EditorView, keymap, lineNumbers, highlightActiveLine, drawSelection, placeholder } from '@codemirror/view';
+import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
+import { markdown } from '@codemirror/lang-markdown';
+import { autocompletion, completionKeymap } from '@codemirror/autocomplete';
+import { searchKeymap } from '@codemirror/search';
+import { bracketMatching } from '@codemirror/language';
+import {
+  BookOpen,
+  ChevronDown,
+  ChevronUp,
+  Code2,
+  Copy,
+  Download,
+  ExternalLink,
+  FolderOpen,
+  Layers,
+  ListOrdered,
+  PenTool,
+  Plus,
+  Save,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
+import { renderHexMarkdown, type HexIndex } from '@hexcasting-cn/hex-renderer';
+import { hydrateHexContent, loadHexData } from '@hexcasting-cn/hex-renderer/hydrate';
+import { createHexCompletionSource } from '../completions';
+import { createHexLinter } from '../linter';
+import {
+  STARTER_DRAFT,
+  composeFrontmatterMarkdown,
+  createEmptyDraft,
+  deleteDraft,
+  listDrafts,
+  parseFrontmatterMarkdown,
+  saveDraft,
+  type TutorialDraft,
+} from '../storage';
+import { HexBookPickerModal, HexIotaBuilderModal, HexStaffPickerModal } from './HexStaffPicker';
+
+export interface HexEditorProps {
+  patternsUrl?: string;
+  bookEntriesUrl?: string;
+  patternUrlBase?: string;
+  githubRepo?: string;
+  githubPostsPath?: string;
+}
+
+const themeCompartment = new Compartment();
+
+function buildCmTheme(isDark: boolean) {
+  return EditorView.theme(
+    {
+      '&': { backgroundColor: 'transparent', color: 'var(--hex-ink)' },
+      '.cm-content': { caretColor: 'var(--hex-brand)' },
+      '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--hex-brand)' },
+      '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': {
+        backgroundColor: isDark ? 'rgba(183, 132, 247, 0.25)' : 'rgba(126, 58, 242, 0.16)',
+      },
+      '.cm-activeLine': {
+        backgroundColor: isDark ? 'rgba(255, 255, 255, 0.03)' : 'rgba(126, 58, 242, 0.035)',
+      },
+      '.cm-tooltip': {
+        backgroundColor: 'var(--hex-surface-elevated)',
+        color: 'var(--hex-ink)',
+        border: '1px solid var(--hex-border)',
+        borderRadius: '10px',
+        boxShadow: '0 10px 30px rgba(0,0,0,0.18)',
+      },
+      '.cm-tooltip-autocomplete ul li[aria-selected]': {
+        backgroundColor: 'var(--hex-brand-soft)',
+        color: 'var(--hex-brand)',
+      },
+    },
+    { dark: isDark },
+  );
+}
+
+const SPELL_SNIPPET = `\n\`\`\`hex\n// 你的法术示例\nhexcasting:get_caster\nhexcasting:entity_pos/eye\nNumerical Reflection: 5\n\`\`\`\n`;
+const STACK_SNIPPET = `\n\`\`\`hexstack\n+ (0, 64, 0) # 新入栈\n- jump       # 被消耗\n"hello"\nravenmind: entity(小咩)\n\`\`\`\n`;
+const TRACE_SNIPPET = `\n\`\`\`hextrace\nstep: hexcasting:get_caster | 意识之精思\nstack:\n+ entity(小咩)\n---\nstep: hexcasting:entity_pos/eye | 指南针之纯化\nstack:\n- entity(小咩)\n+ (0, 65.6, 0)\n\`\`\`\n`;
+
+export function HexEditor({
+  patternsUrl = '/pattern-data/patterns.json',
+  bookEntriesUrl = '/pattern-data/book-entries.json',
+  patternUrlBase = '/patterns',
+  githubRepo = 'Website-hexcasting-cn/page',
+  githubPostsPath = 'src/content/posts',
+}: HexEditorProps) {
+  const [drafts, setDrafts] = useState<TutorialDraft[]>([STARTER_DRAFT]);
+  const [activeId, setActiveId] = useState<string>(STARTER_DRAFT.id);
+  const [draft, setDraft] = useState<TutorialDraft>(STARTER_DRAFT);
+  const [saveLabel, setSaveLabel] = useState('已加载示例');
+  const [mode, setMode] = useState<'edit' | 'split' | 'preview'>('split');
+  const [fmOpen, setFmOpen] = useState(false);
+  const [hexIndex, setHexIndex] = useState<HexIndex | null>(null);
+  const [dragOver, setDragOver] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [staffOpen, setStaffOpen] = useState(false);
+  const [bookOpen, setBookOpen] = useState(false);
+  const [iotaOpen, setIotaOpen] = useState(false);
+  const [fileHandle, setFileHandle] = useState<FileSystemFileHandle | null>(null);
+
+  const indexRef = useRef<HexIndex | null>(null);
+  const cmHostRef = useRef<HTMLDivElement | null>(null);
+  const viewRef = useRef<EditorView | null>(null);
+  const previewRef = useRef<HTMLDivElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const suppressCmRef = useRef(false);
+  indexRef.current = hexIndex;
+
+  // 1. 加载图案/手册索引
+  useEffect(() => {
+    let alive = true;
+    loadHexData({ patternsUrl, bookEntriesUrl }).then((idx) => {
+      if (alive) setHexIndex(idx);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [patternsUrl, bookEntriesUrl]);
+
+  // 2. 加载 IndexedDB 草稿
+  useEffect(() => {
+    let alive = true;
+    listDrafts().then(async (list) => {
+      if (!alive) return;
+      if (list.length > 0) {
+        setDrafts(list);
+        setActiveId(list[0].id);
+        setDraft(list[0]);
+        setSaveLabel('已从本地恢复');
+      } else {
+        await saveDraft(STARTER_DRAFT);
+        if (!alive) return;
+        setDrafts([STARTER_DRAFT]);
+        setActiveId(STARTER_DRAFT.id);
+        setDraft(STARTER_DRAFT);
+      }
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // 3. 自动保存（防抖 450ms）
+  useEffect(() => {
+    const t = setTimeout(() => {
+      saveDraft(draft).then(() => {
+        const hm = new Date().toTimeString().slice(0, 5);
+        setSaveLabel(`已保存 ${hm}`);
+        setDrafts((prev) => {
+          const others = prev.filter((d) => d.id !== draft.id);
+          return [{ ...draft, updatedAt: new Date().toISOString() }, ...others];
+        });
+      });
+    }, 450);
+    return () => clearTimeout(t);
+  }, [draft]);
+
+  // 4. 初始化 CodeMirror 6
+  useEffect(() => {
+    const host = cmHostRef.current;
+    if (!host) return;
+    const isDark = document.documentElement.classList.contains('dark');
+    const state = EditorState.create({
+      doc: draft.body,
+      extensions: [
+        lineNumbers(),
+        highlightActiveLine(),
+        drawSelection(),
+        history(),
+        bracketMatching(),
+        markdown(),
+        autocompletion({ override: [createHexCompletionSource(() => indexRef.current)] }),
+        createHexLinter(() => indexRef.current),
+        placeholder('在这里撰写 Markdown 教程，输入 :pat[ 搜索图案，:book[ 引用手册，:iota[ 构造 Iota…'),
+        keymap.of([...completionKeymap, ...defaultKeymap, ...historyKeymap, ...searchKeymap, indentWithTab]),
+        EditorView.lineWrapping,
+        themeCompartment.of(buildCmTheme(isDark)),
+        EditorView.updateListener.of((update) => {
+          if (update.docChanged && !suppressCmRef.current) {
+            const val = update.state.doc.toString();
+            setDraft((prev) => ({ ...prev, body: val }));
+          }
+        }),
+      ],
+    });
+    const view = new EditorView({ state, parent: host });
+    viewRef.current = view;
+
+    const mo = new MutationObserver(() => {
+      const nextDark = document.documentElement.classList.contains('dark');
+      view.dispatch({ effects: themeCompartment.reconfigure(buildCmTheme(nextDark)) });
+    });
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+
+    return () => {
+      mo.disconnect();
+      view.destroy();
+      viewRef.current = null;
+    };
+    // 仅挂载一次，切换草稿通过 suppressCmRef 同步 doc
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // 切换草稿或导入文件时同步到 CodeMirror
+  const syncDocToCm = useCallback((nextBody: string) => {
+    const view = viewRef.current;
+    if (!view) return;
+    const cur = view.state.doc.toString();
+    if (cur === nextBody) return;
+    suppressCmRef.current = true;
+    view.dispatch({ changes: { from: 0, to: cur.length, insert: nextBody } });
+    suppressCmRef.current = false;
+  }, []);
+
+  const insertSnippet = useCallback((snippet: string) => {
+    const view = viewRef.current;
+    if (!view) {
+      setDraft((prev) => ({ ...prev, body: prev.body + snippet }));
+      return;
+    }
+    const sel = view.state.selection.main;
+    view.dispatch({
+      changes: { from: sel.from, to: sel.to, insert: snippet },
+      selection: { anchor: sel.from + snippet.length },
+    });
+    view.focus();
+  }, []);
+
+  // 5. 同构 HTML 预览（与 /posts/[id] 共用 hex-renderer，加异常隔离防崩）
+  const previewHtml = useMemo(() => {
+    try {
+      return renderHexMarkdown(draft.body, { marked, index: hexIndex, pxPerStep: 14, inlinePxPerStep: 11 });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      return `<p class="hex-token-missing">预览解析异常：${msg.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c] || c))}</p>`;
+    }
+  }, [draft.body, hexIndex]);
+
+  useEffect(() => {
+    const el = previewRef.current;
+    if (!el) return;
+    return hydrateHexContent(el, { index: hexIndex, patternUrlBase });
+  }, [previewHtml, hexIndex, patternUrlBase, mode]);
+
+  const handleSelectDraft = (id: string) => {
+    const target = drafts.find((d) => d.id === id);
+    if (!target) return;
+    setActiveId(target.id);
+    setDraft(target);
+    setFileHandle(null);
+    syncDocToCm(target.body);
+  };
+
+  const handleNewDraft = () => {
+    const created = createEmptyDraft(`未命名教程 ${drafts.length + 1}`);
+    setDrafts((prev) => [created, ...prev]);
+    setActiveId(created.id);
+    setDraft(created);
+    setFileHandle(null);
+    syncDocToCm(created.body);
+    setFmOpen(true);
+  };
+
+  const handleDeleteDraft = async () => {
+    if (drafts.length <= 1) return;
+    await deleteDraft(draft.id);
+    const rest = drafts.filter((d) => d.id !== draft.id);
+    setDrafts(rest);
+    setActiveId(rest[0].id);
+    setDraft(rest[0]);
+    setFileHandle(null);
+    syncDocToCm(rest[0].body);
+  };
+
+  const importMarkdownText = (text: string, filename = '') => {
+    const parsed = parseFrontmatterMarkdown(text, filename);
+    const imported: TutorialDraft = {
+      id: `import-${Date.now().toString(36)}`,
+      title: parsed.title || filename.replace(/\.mdx?$/i, '') || '导入的教程',
+      author: parsed.author || '',
+      date: parsed.date || new Date().toISOString().slice(0, 10),
+      slug: parsed.slug || `tutorial-${Date.now().toString(36)}`,
+      description: parsed.description || '',
+      body: parsed.body ?? text,
+      updatedAt: new Date().toISOString(),
+    };
+    setDrafts((prev) => [imported, ...prev]);
+    setActiveId(imported.id);
+    setDraft(imported);
+    syncDocToCm(imported.body);
+    setSaveLabel(`已导入 ${filename || '.md'}`);
+  };
+
+  const handleOpenFile = async () => {
+    const win = window as unknown as {
+      showOpenFilePicker?: (opts: unknown) => Promise<FileSystemFileHandle[]>;
+    };
+    if (typeof win.showOpenFilePicker === 'function') {
+      try {
+        const [handle] = await win.showOpenFilePicker({
+          types: [{ description: 'Markdown 教程', accept: { 'text/markdown': ['.md', '.mdx'] } }],
+          multiple: false,
+        });
+        const file = await handle.getFile();
+        setFileHandle(handle);
+        importMarkdownText(await file.text(), file.name);
+        return;
+      } catch {
+        return;
+      }
+    }
+    fileInputRef.current?.click();
+  };
+
+  const handleFileInput = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setFileHandle(null);
+    importMarkdownText(await file.text(), file.name);
+    e.target.value = '';
+  };
+
+  const handleSaveBack = async () => {
+    if (!fileHandle) return;
+    try {
+      const writable = await fileHandle.createWritable();
+      await writable.write(composeFrontmatterMarkdown(draft));
+      await writable.close();
+      setSaveLabel('已回写本地文件');
+    } catch {
+      setSaveLabel('回写失败，请改用下载');
+    }
+  };
+
+  const handleDownload = () => {
+    const md = composeFrontmatterMarkdown(draft);
+    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${(draft.slug || 'tutorial').replace(/[^a-zA-Z0-9_-]+/g, '-')}.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(composeFrontmatterMarkdown(draft));
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      setSaveLabel('复制失败');
+    }
+  };
+
+  const handleGithubSubmit = () => {
+    const md = composeFrontmatterMarkdown(draft);
+    navigator.clipboard?.writeText(md).catch(() => {});
+    const filename = `${(draft.slug || 'tutorial').replace(/[^a-zA-Z0-9_-]+/g, '-')}.md`;
+    const url = `https://github.com/${githubRepo}/new/master/${githubPostsPath}?filename=${encodeURIComponent(filename)}`;
+    window.open(url, '_blank', 'noopener,noreferrer');
+    setSaveLabel('已复制全文并打开 GitHub');
+  };
+
+  return (
+    <div className="hex-ed-shell">
+      <input ref={fileInputRef} type="file" accept=".md,.mdx,text/markdown" hidden onChange={handleFileInput} />
+
+      {/* 顶部工具条 */}
+      <div className="hex-ed-topbar">
+        <div className="hex-ed-group">
+          <select
+            className="hex-ed-select"
+            aria-label="切换草稿"
+            value={activeId}
+            onChange={(e) => handleSelectDraft(e.target.value)}
+          >
+            {drafts.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.title || '未命名教程'}
+              </option>
+            ))}
+          </select>
+          <button type="button" className="hex-ed-btn" onClick={handleNewDraft} title="新建草稿">
+            <Plus size={14} /> 新建
+          </button>
+          <button
+            type="button"
+            className="hex-ed-btn is-ghost is-danger"
+            disabled={drafts.length <= 1}
+            onClick={handleDeleteDraft}
+            title="删除当前草稿"
+            aria-label="删除当前草稿"
+          >
+            <Trash2 size={14} />
+          </button>
+          <span className="hex-ed-status">{saveLabel}</span>
+        </div>
+
+        <div className="hex-ed-group">
+          <div className="hex-ed-segmented" role="group" aria-label="视图模式">
+            <button type="button" className={`hex-ed-btn${mode === 'edit' ? ' is-active' : ''}`} onClick={() => setMode('edit')}>编辑</button>
+            <button type="button" className={`hex-ed-btn${mode === 'split' ? ' is-active' : ''}`} onClick={() => setMode('split')}>分屏</button>
+            <button type="button" className={`hex-ed-btn${mode === 'preview' ? ' is-active' : ''}`} onClick={() => setMode('preview')}>预览</button>
+          </div>
+          <button type="button" className="hex-ed-btn" onClick={handleOpenFile}>
+            <FolderOpen size={14} /> 打开 .md
+          </button>
+          <button type="button" className="hex-ed-btn" onClick={handleCopy}>
+            <Copy size={14} /> {copied ? '已复制' : '复制'}
+          </button>
+          <button type="button" className="hex-ed-btn" onClick={handleGithubSubmit} title="复制完整 Markdown 并打开 GitHub 新建文章页">
+            <ExternalLink size={14} /> 投稿
+          </button>
+          {fileHandle ? (
+            <button type="button" className="hex-ed-btn is-primary" onClick={handleSaveBack}>
+              <Save size={14} /> 回写本地
+            </button>
+          ) : (
+            <button type="button" className="hex-ed-btn is-primary" onClick={handleDownload}>
+              <Download size={14} /> 下载 .md
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* 写作辅助条 */}
+      <div className="hex-ed-assist">
+        <button type="button" className="hex-ed-btn is-ghost" onClick={() => setFmOpen((v) => !v)}>
+          {fmOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+          文章信息
+        </button>
+        <span style={{ width: 1, height: 18, background: 'var(--hex-border)', margin: '0 2px' }} />
+        <button type="button" className="hex-ed-btn is-ghost" onClick={() => setStaffOpen(true)}>
+          <PenTool size={14} /> 图案 / 手绘板
+        </button>
+        <button type="button" className="hex-ed-btn is-ghost" onClick={() => setBookOpen(true)}>
+          <BookOpen size={14} /> 手册章节
+        </button>
+        <button type="button" className="hex-ed-btn is-ghost" onClick={() => setIotaOpen(true)}>
+          <Sparkles size={14} /> Iota 构造器
+        </button>
+        <button type="button" className="hex-ed-btn is-ghost" onClick={() => insertSnippet(SPELL_SNIPPET)}>
+          <Code2 size={14} /> 法术块
+        </button>
+        <button type="button" className="hex-ed-btn is-ghost" onClick={() => insertSnippet(STACK_SNIPPET)}>
+          <Layers size={14} /> 栈快照
+        </button>
+        <button type="button" className="hex-ed-btn is-ghost" onClick={() => insertSnippet(TRACE_SNIPPET)}>
+          <ListOrdered size={14} /> 分步推演
+        </button>
+      </div>
+
+      {/* 可折叠 Frontmatter 表单 */}
+      {fmOpen && (
+        <div className="hex-ed-fm">
+          <div className="hex-ed-fm-grid">
+            <div className="hex-ed-field">
+              <label htmlFor="fm-title">标题 (title)</label>
+              <input id="fm-title" className="hex-ed-input" value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} />
+            </div>
+            <div className="hex-ed-field">
+              <label htmlFor="fm-author">作者 (author)</label>
+              <input id="fm-author" className="hex-ed-input" value={draft.author} onChange={(e) => setDraft({ ...draft, author: e.target.value })} />
+            </div>
+            <div className="hex-ed-field">
+              <label htmlFor="fm-date">日期 (date)</label>
+              <input id="fm-date" type="date" className="hex-ed-input" value={draft.date} onChange={(e) => setDraft({ ...draft, date: e.target.value })} />
+            </div>
+            <div className="hex-ed-field">
+              <label htmlFor="fm-slug">文件名标识 (slug)</label>
+              <input id="fm-slug" className="hex-ed-input" value={draft.slug} onChange={(e) => setDraft({ ...draft, slug: e.target.value })} />
+            </div>
+            <div className="hex-ed-field" style={{ gridColumn: '1 / -1' }}>
+              <label htmlFor="fm-desc">摘要 (description)</label>
+              <input id="fm-desc" className="hex-ed-input" value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 主工作区 */}
+      <div className={`hex-ed-main${mode === 'edit' ? ' is-edit-only' : mode === 'preview' ? ' is-preview-only' : ''}`}>
+        <div
+          className="hex-ed-pane-editor"
+          style={mode === 'preview' ? { display: 'none' } : undefined}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragOver(true);
+          }}
+          onDragLeave={() => setDragOver(false)}
+          onDrop={async (e) => {
+            e.preventDefault();
+            setDragOver(false);
+            const file = e.dataTransfer.files?.[0];
+            if (file) importMarkdownText(await file.text(), file.name);
+          }}
+        >
+          {dragOver && <div className="hex-ed-drop-overlay">松开以导入 Markdown 文件</div>}
+          <div ref={cmHostRef} className="hex-ed-cm-host" />
+        </div>
+
+        <div
+          className="hex-ed-pane-preview"
+          style={mode === 'edit' ? { display: 'none' } : undefined}
+          ref={previewRef}
+        >
+          <article className="hex-ed-article">
+            <header className="hex-ed-article-head">
+              <div className="hex-ed-article-meta">
+                {draft.date || '草稿'}
+                {draft.author ? ` · ${draft.author}` : ''}
+              </div>
+              <h1 className="hex-ed-article-title">{draft.title || '未命名教程'}</h1>
+              {draft.description && <p className="hex-ed-article-desc">{draft.description}</p>}
+            </header>
+            <div className="hex-ed-prose" dangerouslySetInnerHTML={{ __html: previewHtml }} />
+          </article>
+        </div>
+      </div>
+
+      {/* 弹窗 */}
+      <HexStaffPickerModal open={staffOpen} index={hexIndex} onClose={() => setStaffOpen(false)} onInsert={insertSnippet} />
+      <HexBookPickerModal open={bookOpen} index={hexIndex} onClose={() => setBookOpen(false)} onInsert={insertSnippet} />
+      <HexIotaBuilderModal open={iotaOpen} index={hexIndex} onClose={() => setIotaOpen(false)} onInsert={insertSnippet} />
+    </div>
+  );
+}
+
+export default HexEditor;

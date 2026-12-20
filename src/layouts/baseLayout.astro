@@ -41,13 +41,12 @@ const {
 </html>
 
 <script>
-  import { autoRenderIotas, renderIotaSpan } from '../lib/iotaRender';
+  import { hydrateHexContent } from '@hexcasting-cn/hex-renderer/hydrate';
   function run() {
     try {
-      autoRenderIotas(document.body);
-      document.querySelectorAll('.iota-pattern[data-iota]').forEach((el) => renderIotaSpan(el));
+      hydrateHexContent(document.body, { patternUrlBase: '/patterns' });
     } catch (e) {
-      console.warn('[iota] 自动渲染失败', e);
+      console.warn('[hex-renderer] 自动激活失败', e);
     }
   }
   if (document.readyState === 'loading') {

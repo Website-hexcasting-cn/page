@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Play, Sparkles } from 'lucide-react';
 import {
   parseIotaString,
@@ -6,18 +6,23 @@ import {
   extractIotaFromSnbt,
   fetchResourceSnbt,
 } from '../../lib/iotaRender.js';
+import { hydrateHexContent } from '@hexcasting-cn/hex-renderer/hydrate';
 import { Button } from '../ui/button';
 import { cn } from '../ui/utils';
 
 const EXAMPLES: Array<{ label: string; value: string }> = [
   { label: '意识之精思', value: 'iota:pattern{NORTH_EAST,qaq}' },
-  { label: '数字 (double:)', value: 'iota:double:3.14' },
-  { label: '数字 (double())', value: 'iota:double(42)' },
+  { label: '数值 (double:)', value: 'iota:double:3.14' },
   { label: '布尔 True / False', value: 'iota:boolean(true)' },
   { label: '向量 (vec:{})', value: 'iota:vec:{1,2,-3}' },
-  { label: '空值 / 垃圾', value: 'iota:null' },
-  { label: '垃圾数据', value: 'iota:garbage' },
-  { label: '复合列表', value: 'iota:[pattern{NORTH_EAST,qaq}, double:16, vec:{0,1,0}, null]' },
+  { label: '跳转 Jump（红色）', value: 'iota:jump' },
+  { label: '字符串 String（梅红色）', value: 'iota:"阿卡夏图书馆"' },
+  { label: '实体 Entity', value: 'iota:entity(小咩)' },
+  { label: '物品 Item', value: 'iota:item(紫水晶粉 ×16)' },
+  { label: '矩阵 Matrix', value: 'iota:matrix([[1,0],[0,1]])' },
+  { label: '门径 Gate', value: 'iota:gate(#0)' },
+  { label: '空值 / 乱码', value: 'iota:garbage' },
+  { label: '复合列表（彩虹嵌套括号）', value: 'iota:[pattern{NORTH_EAST,qaq}, jump, "Hex", [1, true, null]]' },
   { label: '站内 JSON 资源', value: 'iota:hexguide:get_caster.json' },
 ];
 
@@ -26,6 +31,7 @@ export default function IotaDemo() {
   const [html, setHtml] = useState('');
   const [error, setError] = useState('');
   const [darkPreview, setDarkPreview] = useState(false);
+  const previewRef = useRef<HTMLDivElement | null>(null);
 
   const renderNow = async (input: string) => {
     const trimmed = input.trim();
@@ -38,14 +44,14 @@ export default function IotaDemo() {
     try {
       const parsed = parseIotaString(trimmed);
       if (parsed.kind === 'resource') {
-        const snbt = await fetchResourceSnbt(parsed.raw);
+        const snbt = await fetchResourceSnbt(String(parsed.raw ?? ''));
         const extracted = extractIotaFromSnbt(snbt);
-        setHtml(renderIotaHtml(extracted, 18));
+        setHtml(renderIotaHtml(extracted, { pxPerStep: 15 }));
       } else if (parsed.kind === 'error') {
         setHtml('');
-        setError(parsed.label ?? '解析失败');
+        setError(String(parsed.label ?? '解析失败'));
       } else {
-        setHtml(renderIotaHtml(parsed, 18));
+        setHtml(renderIotaHtml(parsed, { pxPerStep: 15 }));
       }
     } catch (e) {
       setHtml('');
@@ -57,6 +63,11 @@ export default function IotaDemo() {
     renderNow(value);
   }, []);
 
+  useEffect(() => {
+    if (!previewRef.current || !html) return;
+    return hydrateHexContent(previewRef.current, { patternUrlBase: '/patterns' });
+  }, [html]);
+
   return (
     <div className="mx-auto w-full max-w-3xl px-4 py-8 sm:px-6 lg:py-12">
       <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-6 shadow-sm sm:p-8 space-y-6">
@@ -67,7 +78,7 @@ export default function IotaDemo() {
           </div>
           <h1 className="text-2xl font-bold text-[var(--ink)]">Iota 渲染演示</h1>
           <p className="mt-1 text-sm text-[var(--ink-muted)]">
-            在文章正文或下方输入框中写入 <code className="rounded bg-[var(--surface-soft)] px-1.5 py-0.5 font-mono text-xs text-[var(--brand)]">iota:...</code> 语法即可自动渲染为图形或带色数值。
+            在文章正文或下方输入框中写入 <code className="rounded bg-[var(--surface-soft)] px-1.5 py-0.5 font-mono text-xs text-[var(--brand)]">iota:...</code> 或 <code className="rounded bg-[var(--surface-soft)] px-1.5 py-0.5 font-mono text-xs text-[var(--brand)]">:iota[...]</code> 即可渲染。图案无黑底，悬停浮现详情，<strong>Ctrl+右键</strong>跳转站内详情、<strong>Shift+右键</strong>直达手册。
           </p>
         </div>
 
@@ -82,7 +93,7 @@ export default function IotaDemo() {
             type="text"
             value={value}
             onChange={(e) => setValue(e.target.value)}
-            placeholder="输入 iota:pattern{NORTH_EAST,qaq} 或 iota:double:3.14…"
+            placeholder="输入 iota:pattern{NORTH_EAST,qaq}、iota:jump 或 iota:&quot;文本&quot;…"
             className="flex-1 h-10 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 font-mono text-sm text-[var(--ink)] focus:border-[var(--brand)] focus:outline-none focus:ring-2 focus:ring-[var(--brand)]/20"
           />
           <Button type="submit" variant="primary" className="h-10 px-5">
@@ -103,8 +114,9 @@ export default function IotaDemo() {
             </button>
           </div>
           <div
+            ref={previewRef}
             className={cn(
-              'min-h-[84px] rounded-xl border border-[var(--border)] p-5 flex items-center transition-colors',
+              'min-h-[96px] rounded-xl border border-[var(--border)] p-5 flex items-center transition-colors',
               darkPreview ? 'dark bg-[#121626]' : 'bg-[var(--surface)]',
             )}
           >
@@ -112,7 +124,7 @@ export default function IotaDemo() {
               <span className="text-sm text-red-600 dark:text-red-400 italic">{error}</span>
             ) : (
               <span
-                className="iota-pattern text-lg"
+                className="hex-iota-legacy text-lg"
                 dangerouslySetInnerHTML={{ __html: html }}
               />
             )}
