@@ -10,8 +10,10 @@ import { fileURLToPath } from 'node:url';
 import {
     fetchPyPIJson,
     getHexBugDependencies,
+    getPatternPackages,
     fetchLatestPatternRelease,
     EXTRA_PACKAGES,
+    DIRECT_WHEEL_URLS,
     PYPI_SKIP_PACKAGES,
     USER_AGENT,
 } from '../src/lib/hexdocData.js';
@@ -156,11 +158,9 @@ if (booksOnly) {
     const mainInfo = await fetchPyPIJson('HexBug-data');
     console.log(`  HexBug-data v${mainInfo.info?.version}`);
     const hexDeps = await getHexBugDependencies();
-    // 合并用户自己的包（去重）
-    const allDeps = [...new Set([...hexDeps, ...EXTRA_PACKAGES])].filter((pkg) => !PYPI_SKIP_PACKAGES.has(pkg));
-    const skippedDead = [...new Set([...hexDeps, ...EXTRA_PACKAGES])].filter((pkg) => PYPI_SKIP_PACKAGES.has(pkg));
-    console.log(`  hexdoc-* 依赖：${hexDeps.length} 个 + 额外 ${EXTRA_PACKAGES.length} 个 = ${allDeps.length} 个可拉取` +
-        (skippedDead.length ? `（跳过 ${skippedDead.length} 个失效包）` : ''));
+    const allDeps = await getPatternPackages();
+    const directCount = Object.keys(DIRECT_WHEEL_URLS).length;
+    console.log(`  hexdoc-* 依赖：${hexDeps.length} 个 + 额外 ${EXTRA_PACKAGES.length} 个 + 直链 ${directCount} 个 → 去重后 ${allDeps.length} 个可拉取`);
 
     for (const dep of allDeps) {
         console.log(`  … ${dep}`);

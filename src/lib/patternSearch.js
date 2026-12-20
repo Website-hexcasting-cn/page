@@ -2,6 +2,7 @@
 import MiniSearch from 'minisearch';
 import {
   canonicalKey,
+  canonicalKeyFromPoints,
   matchBoardAgainstPattern,
   parseSignatureQuery,
   rotatedEdgeSets,
@@ -24,9 +25,11 @@ function argsBlob(p) {
 }
 
 /**
- * 构建检索上下文（MiniSearch + 预计算小写字段与画板边集缓存）
+ * 构建检索上下文（MiniSearch + 预计算小写字段、模组计数与规范形状哈希表）
  */
 export function buildPatternIndex(patterns) {
+  const byCanon = new Map();
+  const modCounts = new Map();
   const metaList = patterns.map((p, index) => {
     const reg = regName(p).toLowerCase();
     const shortId = (p.id || '').toLowerCase();
@@ -39,6 +42,13 @@ export function buildPatternIndex(patterns) {
     const args = argsBlob(p).toLowerCase();
     const mod = (p.modid || '').toLowerCase();
     const cat = (p.category || '').toLowerCase();
+    const ckey = p.canonicalKey || canonicalKey(p.startDir, p.angles);
+    if (ckey) {
+      const list = byCanon.get(ckey);
+      if (list) list.push(index);
+      else byCanon.set(ckey, [index]);
+    }
+    if (p.modid) modCounts.set(p.modid, (modCounts.get(p.modid) || 0) + 1);
     return {
       index,
       reg,
@@ -52,7 +62,8 @@ export function buildPatternIndex(patterns) {
       args,
       mod,
       cat,
-      edgeSets: null, // 惰性构建，首次打开画板时生成
+      ckey,
+      edgeSets: null, // 惰性构建，首次画板子图匹配时生成
     };
   });
 
@@ -83,7 +94,7 @@ export function buildPatternIndex(patterns) {
     })),
   );
 
-  return { mini, metaList, patterns };
+  return { mini, metaList, patterns, byCanon, modCounts };
 }
 
 function scoreToken(m, token) {
@@ -188,18 +199,31 @@ export function searchPatterns(ctx, query, filters = {}) {
 }
 
 /**
- * 画板笔画匹配：返回 { exact: Pattern[], partial: Pattern[] }
+ * 画板笔画匹配：先用 canonicalKey O(1) 锁定完全匹配，再做子笔画包容匹配
+ * 返回 { exact: Pattern[], partial: Pattern[] }
  */
 export function matchByBoardCoords(ctx, drawnCoords, filters = {}) {
   if (!ctx || !drawnCoords || drawnCoords.length < 2) {
     return { exact: [], partial: [] };
   }
-  const { metaList, patterns } = ctx;
+  const { metaList, patterns, byCanon } = ctx;
   const drawnPts = drawnCoords.map((c) => [c.q, c.r]);
+  const drawnCanon = canonicalKeyFromPoints(drawnPts);
+  const exactIdx = new Set();
   const exact = [];
   const partial = [];
 
+  if (drawnCanon && byCanon?.has(drawnCanon)) {
+    for (const i of byCanon.get(drawnCanon)) {
+      if (passFilters(patterns[i], metaList[i], filters)) {
+        exact.push(patterns[i]);
+        exactIdx.add(i);
+      }
+    }
+  }
+
   for (let i = 0; i < patterns.length; i++) {
+    if (exactIdx.has(i)) continue;
     const p = patterns[i];
     const m = metaList[i];
     if (!passFilters(p, m, filters)) continue;
