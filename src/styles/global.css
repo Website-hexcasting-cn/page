@@ -1,4 +1,6 @@
 @import "tailwindcss";
+@import "@hexcasting-cn/hex-renderer/styles";
+@import "@hexcasting-cn/hex-editor/styles";
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
@@ -16,6 +18,18 @@
   --brand-border: #d9c7f7;
   --amethyst: #914b97;
   --slate-board: #121626;
+
+  /* 映射宿主令牌至 @hexcasting-cn/* 子包 */
+  --hex-brand: var(--brand);
+  --hex-brand-soft: rgba(126, 58, 242, 0.08);
+  --hex-brand-border: var(--brand-border);
+  --hex-border: var(--border);
+  --hex-surface: var(--surface);
+  --hex-surface-elevated: var(--surface-elevated);
+  --hex-surface-soft: var(--surface-soft);
+  --hex-ink: var(--ink);
+  --hex-ink-muted: var(--ink-muted);
+  --hex-ink-faint: var(--ink-faint);
 }
 
 .dark {
@@ -33,6 +47,17 @@
   --brand-border: rgba(183, 132, 247, 0.34);
   --amethyst: #c57fd1;
   --slate-board: #0f1322;
+
+  --hex-brand: var(--brand);
+  --hex-brand-soft: var(--brand-soft);
+  --hex-brand-border: var(--brand-border);
+  --hex-border: var(--border);
+  --hex-surface: var(--surface);
+  --hex-surface-elevated: var(--surface-elevated);
+  --hex-surface-soft: var(--surface-soft);
+  --hex-ink: var(--ink);
+  --hex-ink-muted: var(--ink-muted);
+  --hex-ink-faint: var(--ink-faint);
 }
 
 @theme inline {
@@ -101,141 +126,23 @@
   }
 }
 
-/* ---------- Iota 内联图案与类型渲染（浅/深双主题 WCAG 对比度修复） ---------- */
-.iota-pattern {
+/* 兼容旧版 .iota-pattern 容器：保持透明无黑底、无卡片阴影 */
+.iota-pattern,
+.hex-iota-legacy {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   vertical-align: middle;
-  margin: 0 3px;
+  margin: 0 2px;
 }
 
-.iota-pattern svg {
+.iota-pattern svg,
+.hex-iota-legacy svg {
   display: block;
   max-width: none;
-  height: 1.65em;
-  width: auto;
-  border-radius: 5px;
-  box-shadow: 0 1px 4px rgba(18, 22, 38, 0.16);
 }
 
 .iota-pattern .iota-error {
-  color: #dc2626;
+  color: var(--hex-iota-false);
   font-style: italic;
-}
-
-.dark .iota-pattern .iota-error {
-  color: #f87171;
-}
-
-.iota-pattern .iota-double {
-  color: #15803d;
-  font-family: "Noto Sans SC", "Microsoft YaHei", sans-serif;
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-.dark .iota-pattern .iota-double {
-  color: #4ade80;
-}
-
-.iota-pattern .iota-boolean {
-  font-family: "Noto Sans SC", "Microsoft YaHei", sans-serif;
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-.iota-pattern .iota-boolean.iota-true {
-  color: #15803d;
-}
-
-.dark .iota-pattern .iota-boolean.iota-true {
-  color: #4ade80;
-}
-
-.iota-pattern .iota-boolean.iota-false {
-  color: #dc2626;
-}
-
-.dark .iota-pattern .iota-boolean.iota-false {
-  color: #f87171;
-}
-
-.iota-pattern .iota-vec {
-  color: #dc2626;
-  font-family: "Noto Sans SC", "Microsoft YaHei", sans-serif;
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-.dark .iota-pattern .iota-vec {
-  color: #f87171;
-}
-
-.iota-pattern .iota-null {
-  color: #64748b;
-  font-family: "Noto Sans SC", "Microsoft YaHei", sans-serif;
-  font-weight: 700;
-}
-
-.dark .iota-pattern .iota-null {
-  color: #94a3b8;
-}
-
-.iota-pattern .iota-garbage {
-  color: #64748b;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  letter-spacing: 1px;
-}
-
-.dark .iota-pattern .iota-garbage {
-  color: #94a3b8;
-}
-
-.iota-pattern .iota-list {
-  color: #7e22ce;
-  font-family: "Noto Sans SC", "Microsoft YaHei", sans-serif;
-  font-weight: 600;
-}
-
-.dark .iota-pattern .iota-list {
-  color: #d8b4fe;
-}
-
-.iota-pattern .iota-label {
-  color: #5b21b6;
-  background: #f3ecfc;
-  border: 1px solid #d9c7f7;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.85em;
-  padding: 0 5px;
-  border-radius: 5px;
-}
-
-.dark .iota-pattern .iota-label {
-  color: #ddd6fe;
-  border-color: rgba(167, 139, 250, 0.4);
-  background: rgba(139, 92, 246, 0.16);
-}
-
-.iota-list {
-  white-space: nowrap;
-}
-
-.iota-list svg {
-  display: inline-block;
-  height: 1.1em;
-  width: auto;
-  vertical-align: middle;
-  margin: 0 2px;
-}
-
-.iota-list .iota-comma {
-  color: #7e22ce;
-  margin: 0 2px;
-  font-weight: 700;
-}
-
-.dark .iota-list .iota-comma {
-  color: #d8b4fe;
 }

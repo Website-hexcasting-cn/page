@@ -1,7 +1,7 @@
 {
-  "schemaVersion": 2,
-  "source": "PyPI HexBug-data + hexdoc 网页书",
-  "updatedAt": "2026-12-13T12:42:07.468Z",
+  "schemaVersion": 3,
+  "source": "Patchouli wheel/JAR + live-verified hexdoc sitemap/anchors + HexBug-data",
+  "updatedAt": "2026-12-20T14:27:39.986Z",
   "total": 1457,
   "packages": 55,
   "langs": [
@@ -16,7 +16,13 @@
     "ru_ru",
     "zh_cn"
   ],
-  "withDesc": 685,
-  "books": 17,
+  "withDesc": 1389,
+  "withBookUrl": 1173,
+  "verifiedBookSites": 51,
+  "verifiedBookUrls": 1173,
+  "verifiedBookEntries": 452,
+  "books": 51,
+  "bookEntries": 528,
+  "nonPatternBookEntries": 191,
   "skippedPackages": []
 }
