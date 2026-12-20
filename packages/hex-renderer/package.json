@@ -1,0 +1,11 @@
+{
+  "name": "@hexcasting-cn/hex-renderer",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Isomorphic Hex Casting tutorial renderer: in-game style Iotas, pure-glyph inline & block patterns, stack/trace views, and hover/Ctrl+Right-Click jump.",
+  "exports": {
+    ".": "./src/index.js",
+    "./styles": "./src/styles/hex-kit.css"
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "name": "@hexcasting-cn/book-scraper",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Three-tier Hex Casting manual & pattern scraper (Patchouli JSON/JAR + hexdoc.toml URLs + HexBug-data fallback)."
+}

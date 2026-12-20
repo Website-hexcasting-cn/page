@@ -1,0 +1,7 @@
+{
+  "name": "@hexcasting-cn/hex-editor",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Zero-backend browser Markdown editor for Hex Casting tutorials with live preview, pattern search/drawing insertion, and .md import/export."
+}

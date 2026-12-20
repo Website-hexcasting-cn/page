@@ -1,0 +1,162 @@
+/* @hexcasting-cn/hex-renderer — 自包含样式表（通过 CSS 变量自动继承宿主亮/暗主题）
+ * 设计约束：
+ * - 图案无黑色底框、无圆角矩形胶囊、无行内文字名称（名称/笔顺仅悬停浮现）
+ * - Iota 配色对齐游戏内 HUD：Jump 为红色，String 为梅红色
+ */
+
+:root {
+  --hex-brand: #6d28d9;
+  --hex-brand-soft: rgba(109, 40, 217, 0.08);
+  --hex-brand-border: rgba(109, 40, 217, 0.28);
+  --hex-border: #e2dfd5;
+  --hex-surface: #ffffff;
+  --hex-surface-soft: #f1efe9;
+  --hex-ink: #1f2330;
+  --hex-ink-muted: #5a6072;
+  --hex-ink-faint: #8a90a0;
+
+  /* 透明底自适应图案墨色（亮色模式高对比渐变） */
+  --hex-pat-dot: #6d28d9;
+  --hex-pat-start: #be185d;
+  --hex-pat-hover-bg: rgba(109, 40, 217, 0.09);
+
+  /* 游戏内 Iota 配色（亮色纸面适配） */
+  --hex-iota-double: #15803d;
+  --hex-iota-vec: #be123c;
+  --hex-iota-true: #15803d;
+  --hex-iota-false: #dc2626;
+  --hex-iota-entity: #0e7490;
+  --hex-iota-null: #64748b;
+  --hex-iota-jump: #dc2626;    /* Jump：红色 */
+  --hex-iota-string: #be185d;  /* String：梅红色 */
+  --hex-iota-item: #b45309;
+  --hex-iota-garbage: #7c3aed;
+  --hex-iota-b0: #6d28d9;
+  --hex-iota-b1: #0284c7;
+  --hex-iota-b2: #d97706;
+}
+
+.dark {
+  --hex-brand: #a78bfa;
+  --hex-brand-soft: rgba(167, 139, 250, 0.12);
+  --hex-brand-border: rgba(167, 139, 250, 0.34);
+  --hex-border: #282f42;
+  --hex-surface: #151924;
+  --hex-surface-soft: #1b202e;
+  --hex-ink: #e6e9f2;
+  --hex-ink-muted: #9da6bf;
+  --hex-ink-faint: #6c758f;
+
+  --hex-pat-dot: #e9d5ff;
+  --hex-pat-start: #f472b6;
+  --hex-pat-hover-bg: rgba(167, 139, 250, 0.12);
+
+  /* 游戏内 Iota 配色（暗色模式） */
+  --hex-iota-double: #55ff55;
+  --hex-iota-vec: #ff6b6b;
+  --hex-iota-true: #55ff55;
+  --hex-iota-false: #ff5555;
+  --hex-iota-entity: #55ffff;
+  --hex-iota-null: #9ca3af;
+  --hex-iota-jump: #ff5555;    /* Jump：红色 */
+  --hex-iota-string: #f472b6;  /* String：梅红色 */
+  --hex-iota-item: #fbbf24;
+  --hex-iota-garbage: #c084fc;
+  --hex-iota-b0: #c4b5fd;
+  --hex-iota-b1: #67e8f9;
+  --hex-iota-b2: #fcd34d;
+}
+
+/* 行内 Iota：纯游戏内 HUD 文字风格，无外框胶囊 */
+.hex-iota-tok {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.92em;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.hex-iota-double { color: var(--hex-iota-double); }
+.hex-iota-vec { color: var(--hex-iota-vec); }
+.hex-iota-true { color: var(--hex-iota-true); }
+.hex-iota-false { color: var(--hex-iota-false); }
+.hex-iota-entity { color: var(--hex-iota-entity); }
+.hex-iota-null { color: var(--hex-iota-null); font-style: italic; font-weight: 500; }
+.hex-iota-jump { color: var(--hex-iota-jump); }
+.hex-iota-string { color: var(--hex-iota-string); font-weight: 500; }
+.hex-iota-item { color: var(--hex-iota-item); }
+.hex-iota-garbage {
+  color: var(--hex-iota-garbage);
+  animation: hex-kit-glitch 0.24s steps(2) infinite;
+}
+@keyframes hex-kit-glitch {
+  0% { opacity: 1; }
+  50% { opacity: 0.65; }
+}
+
+.hex-iota-list {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  vertical-align: middle;
+}
+.hex-iota-b0 { color: var(--hex-iota-b0); font-weight: 700; font-family: ui-monospace, monospace; }
+.hex-iota-b1 { color: var(--hex-iota-b1); font-weight: 700; font-family: ui-monospace, monospace; }
+.hex-iota-b2 { color: var(--hex-iota-b2); font-weight: 700; font-family: ui-monospace, monospace; }
+
+/* 纯图案字形：无黑底、无圆角矩形边框、无行内名称 */
+.hex-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+  margin: 0 2px;
+  padding: 1px 2px;
+  border-radius: 4px;
+  background: transparent;
+  border: none;
+  cursor: help;
+  line-height: 0;
+  transition: background-color 0.14s ease;
+}
+.hex-glyph:hover,
+.hex-glyph:focus-visible {
+  background: var(--hex-pat-hover-bg);
+  outline: none;
+}
+.hex-glyph svg {
+  display: block;
+  overflow: visible;
+}
+
+/* 连续图案块：透明背景、统一真实网格比例、无单图卡片边框 */
+.hex-spell-block {
+  margin: 1.1rem 0;
+  border-top: 1px solid var(--hex-border);
+  border-bottom: 1px solid var(--hex-border);
+  background: transparent;
+}
+.hex-spell-flow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  padding: 12px 4px 16px;
+}
+
+/* 思维栈快照与分步推演 */
+.hex-stack-block {
+  margin: 1rem 0;
+  border-left: 2.5px solid var(--hex-brand);
+  background: var(--hex-surface-soft);
+  border-radius: 0 8px 8px 0;
+  overflow: hidden;
+}
+.hex-stack-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--hex-border);
+  font-size: 0.9rem;
+}
+.hex-stack-row:last-child { border-bottom: none; }
