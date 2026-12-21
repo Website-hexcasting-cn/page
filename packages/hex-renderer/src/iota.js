@@ -506,8 +506,8 @@ function buildGlyphSpan(iota, pxPerStep, inList, index) {
   let greatSpell = Boolean(iota.greatSpell);
   let special = iota.special || '';
 
-  if (!reg && index && typeof index.byCanonicalKey === 'function') {
-    const matched = index.byCanonicalKey(startDir, angles);
+  if (!reg && index && typeof index.bySignature === 'function') {
+    const matched = index.bySignature(angles);
     if (matched) {
       reg = matched.reg;
       nameZh = matched.nameZh;

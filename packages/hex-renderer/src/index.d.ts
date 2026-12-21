@@ -81,6 +81,7 @@ export interface HexBookEntryResolved {
 export interface HexIndex {
   patterns: HexPatternResolved[];
   bookEntries: HexBookEntryResolved[];
+  bySignature(anglesOrSig: number[] | string): HexPatternResolved | null;
   byCanonicalKey(startDir: number, angles: number[]): HexPatternResolved | null;
   resolvePattern(query: string): HexPatternResolved | null;
   resolveBookEntry(query: string): HexBookEntryResolved | null;
