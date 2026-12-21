@@ -554,19 +554,15 @@
     "version": "1.0.3.7.1.20.1.1.1",
     "count": 52,
     "modid": "miehex_revolution",
-    "bookBase": "https://hexbook.xm1221.cn/miehex-revolution/v/latest/355e060",
-    "bookLangs": [
-      "zh_cn",
-      "en_us",
-      "lzh"
-    ]
+    "bookBase": "",
+    "bookLangs": []
   },
   {
     "pkg": "hexdoc-abadoned-greatwork",
     "version": "0.0.1.1.20.1.1.0",
     "count": 8,
     "modid": "abadoned_greatwork",
-    "bookBase": "https://hexbook.xm1221.cn/abadoned-greatwork/v/latest/a5cd9ed",
+    "bookBase": "https://xm1221.github.io/AbadonedGreatwork/v/latest/main",
     "bookLangs": [
       "zh_cn",
       "en_us"
@@ -577,22 +573,15 @@
     "version": "0.0.6.11.1.20.1.1.0",
     "count": 0,
     "modid": "almightly_staff",
-    "bookBase": "https://hexbook.xm1221.cn/almightly-staff/v/latest/b28e567",
-    "bookLangs": [
-      "zh_cn",
-      "en_us"
-    ]
+    "bookBase": "",
+    "bookLangs": []
   },
   {
     "pkg": "hexdoc-miehex",
     "version": "1.0.2.2.1.0",
     "count": 17,
     "modid": "miehex",
-    "bookBase": "https://hexbook.xm1221.cn/miehex-for-bigpackage/v/latest/7fd7673",
-    "bookLangs": [
-      "zh_cn",
-      "en_us",
-      "lzh"
-    ]
+    "bookBase": "",
+    "bookLangs": []
   }
 ]
