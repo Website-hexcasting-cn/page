@@ -49,10 +49,19 @@ description: "（可选）文章简介，显示在列表页"
 | `iota:<ns>:<name>.json` | 站内资源文件（见下） | `iota:hexguide:get_caster.json` |
 | `iota:<name>.json` | 省略命名空间（默认 `hexguide`） | `iota:quine.json` |
 | `iota:pattern{<朝向>,<笔顺>}` | 便携图案：朝向 `NORTH_EAST`/`EAST`/…，笔顺字符 `w/e/d/s/a/q` | `iota:pattern{NORTH_EAST,qqaeaae}` |
-| `iota:double:<数字>` | 数字 | `iota:double:3.14` |
-| `iota:vec:{x,y,z}` | 向量 | `iota:vec:{1,2,3}` |
-| `iota:null` | 空值 | `iota:null` |
-| `iota:[<元素>,…]` | 列表（元素可递归使用以上任意形式） | `iota:[double:1, vec:{2,3,4}, null]` |
+| `iota:double:<数字>` / 裸数字 | 数字 | `iota:double:3.14`、`42` |
+| `iota:vec_x_y_z` / `iota:vec:{x,y,z}` | 向量（与 HexParse 对齐，缺省轴补 0） | `iota:vec_1_2_-3`、`iota:vec:{1,2,3}` |
+| `iota:true` / `iota:false` | 布尔值 | `iota:true` |
+| `iota:"文本"` / `iota:str_<文本>` | 字符串 | `iota:"阿卡夏"`、`iota:str_QUINE` |
+| `iota:entity_<名/UUID>` / `self` | 实体（亦支持 `entity:名`、`@名`） | `iota:entity_小咩` |
+| `iota:item_<内容>` / `iota:mote_<内容>` | 物品 / 物元 | `iota:item_紫水晶粉×16`、`iota:mote_圆石×64` |
+| `iota:mat_<...>` / `iota:matrix_<...>` | 矩阵（行列 + 元素） | `iota:mat_2_2_1_0_0_1` |
+| `iota:type_<id>` / `iota:type/<kind>_<id>` | 类型字面量（`iota`/`item`/`block`/`entity`） | `iota:type/item_hexcasting:slate` |
+| `iota:gate` / `iota:gate_<...>` | 门径 | `iota:gate`、`iota:gate_#0` |
+| `iota:jump` / `iota:jump_<标签>` | 跳转 / 延续 | `iota:jump`、`iota:jump_循环出口` |
+| `(` `)` / `{` `}` / `\` / `mask_[-v]+` / `_<笔顺>` / `pop` | HexParse 元图案、簿记员与原始笔顺 | `[duplicate, (eval), mask_v-, _qaq]` |
+| `iota:null` / `iota:garbage` | 空值 / 垃圾 | `iota:null`、`iota:garbage` |
+| `iota:[<元素>,…]` | 列表（元素可递归使用以上任意形式） | `iota:[double:1, vec_2_3_4, null]` |
 
 ### 资源文件（`iota:<ns>:<name>.json`）
 

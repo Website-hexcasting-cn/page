@@ -67,7 +67,7 @@ export default function IotaDemo() {
   useEffect(() => {
     let active = true;
     renderNow(value);
-    fetch('/data/patterns.json', { headers: { Accept: 'application/json' } })
+    fetch('/pattern-data/patterns.json', { headers: { Accept: 'application/json' } })
       .then((r) => (r.ok ? r.json() : null))
       .then((json) => {
         if (!active || !json) return;

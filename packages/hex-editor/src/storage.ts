@@ -37,10 +37,10 @@ export const STARTER_DRAFT: TutorialDraft = {
 
 使用 \`:iota[...]\` 展示对齐游戏内 HUD 配色的 Iota（同时向后兼容旧版 \`iota:...\` 写法）：
 
-- 数字 :iota[42]、布尔 :iota[true] / :iota[false]、向量 :iota[(1, 2, -3)]、空值 :iota[null]、乱码 :iota[garbage]
-- **Jump（跳转 / 延续）为红色**：:iota[jump] 或 :iota[jump(循环出口)]
+- 数字 :iota[42]、布尔 :iota[true] / :iota[false]、向量 :iota[vec_1_2_-3]、空值 :iota[null]、乱码 :iota[garbage]
+- **Jump（跳转 / 延续）为红色**：:iota[jump] 或 :iota[jump_循环出口]
 - **String（字符串）为梅红色**：:iota["阿卡夏图书馆"]
-- 附属类型：实体 :iota[entity(小咩)]、物品 :iota[item(紫水晶粉 ×16)]、矩阵 :iota[matrix([[1,0],[0,1]])]、门径 :iota[gate(#0)]
+- 附属类型：实体 :iota[entity_小咩]、物品 :iota[item_紫水晶粉×16]、矩阵 :iota[mat_2_2_1_0_0_1]、门径 :iota[gate_#0]
 - 嵌套列表（彩虹括号）：:iota[[pattern{NORTH_EAST,qaq}, jump, "Hex", [1, true, null]]]
 
 ## 连续法术代码块（统一真实网格比例）
@@ -65,10 +65,10 @@ Bookkeeper's Gambit: v
 静态快照（栈顶在上，索引 0，支持 \`+\` 入栈 / \`-\` 出栈标注与 \`ravenmind:\`）：
 
 \`\`\`hexstack
-+ (0, 64, 0) # 新压入的坐标
++ vec_0_64_0 # 新压入的坐标
 - jump       # 被消耗的跳转标记
 "hello"
-ravenmind: entity(小咩)
+ravenmind: entity_小咩
 \`\`\`
 
 交互式分步推演（点击上方步骤图标或上一步/下一步）：
@@ -76,17 +76,17 @@ ravenmind: entity(小咩)
 \`\`\`hextrace
 step: hexcasting:get_caster | 意识之精思：获取施法者实体
 stack:
-+ entity(小咩)
++ entity_小咩
 ---
 step: hexcasting:entity_pos/eye | 指南针之纯化：取眼睛坐标
 stack:
-- entity(小咩)
-+ (12.5, 65.6, -4.2)
+- entity_小咩
++ vec_12.5_65.6_-4.2
 ---
 step: Numerical Reflection: 5 | 数值之精思：压入常数 5
 stack:
 + 5
-(12.5, 65.6, -4.2)
+vec_12.5_65.6_-4.2
 ravenmind: "ready"
 \`\`\`
 `,

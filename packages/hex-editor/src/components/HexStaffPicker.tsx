@@ -376,15 +376,15 @@ const IOTA_QUICK_PRESETS = [
   { label: 'Jump（红色）', expr: 'jump' },
   { label: '字符串（梅红）', expr: '"阿卡夏图书馆"' },
   { label: '数字', expr: '42' },
-  { label: '向量', expr: '(0, 1, 0)' },
+  { label: '向量', expr: 'vec_0_1_0' },
   { label: '布尔真', expr: 'true' },
   { label: '布尔假', expr: 'false' },
-  { label: '实体', expr: 'entity(小咩)' },
-  { label: '物品', expr: 'item(紫水晶粉 ×16)' },
-  { label: '物元', expr: 'mote(圆石 ×64)' },
-  { label: '矩阵', expr: 'matrix([[1,0],[0,1]])' },
-  { label: '类型', expr: 'type(Vector)' },
-  { label: '门径', expr: 'gate(#0)' },
+  { label: '实体', expr: 'entity_小咩' },
+  { label: '物品', expr: 'item_紫水晶粉×16' },
+  { label: '物元', expr: 'mote_圆石×64' },
+  { label: '矩阵', expr: 'mat_2_2_1_0_0_1' },
+  { label: '类型', expr: 'type_vec3' },
+  { label: '门径', expr: 'gate_#0' },
   { label: 'Null', expr: 'null' },
   { label: '垃圾数据', expr: 'garbage' },
   { label: '复合列表', expr: '[pattern{NORTH_EAST,qaq}, jump, "Hex"]' },
@@ -425,7 +425,7 @@ export function HexIotaBuilderModal({
               autoFocus
               value={expr}
               onChange={(e) => setExpr(e.target.value)}
-              placeholder='例如：jump、"文本"、(1,2,3)、entity(小咩)'
+              placeholder='例如：jump、"文本"、vec_1_2_3、entity_小咩'
               className="hex-ed-input"
               style={{ flex: 1, fontFamily: 'ui-monospace, monospace' }}
             />
