@@ -133,7 +133,7 @@ function findMatchingBrace(s, start) {
   return -1;
 }
 
-/** 按 HexParse 语义分割顶层元素（()/{} 始终为内省/反思，\ 始终为考察，仅保留 pattern{}/vec:{} 整体） */
+/** 按 HexParse 语义分割顶层元素（空格/Tab/换行/逗号/分号分隔，()/{}/\ 与 [] 边界自动切分，保留 :pat[] / pattern{} / vec:{} 整体） */
 export function splitTopLevel(s) {
   const out = [];
   let depth = 0;
@@ -151,10 +151,14 @@ export function splitTopLevel(s) {
       cur += c;
       if (esc) esc = false;
       else if (c === '\\') esc = true;
-      else if (c === inQuote) inQuote = null;
+      else if (c === inQuote) {
+        inQuote = null;
+        if (depth === 0) flush();
+      }
       continue;
     }
     if (c === '"' || c === "'") {
+      if (depth === 0) flush();
       inQuote = c;
       cur += c;
       continue;
@@ -178,17 +182,25 @@ export function splitTopLevel(s) {
       }
     }
     if (c === '[') {
+      if (depth === 0 && cur.trim().toLowerCase() !== ':pat') {
+        flush();
+      }
       depth++;
       cur += c;
       continue;
     }
     if (c === ']') {
-      depth = Math.max(0, depth - 1);
       cur += c;
+      if (depth > 0) {
+        depth--;
+        if (depth === 0) flush();
+      } else {
+        flush();
+      }
       continue;
     }
     if (depth === 0) {
-      if (c === ',' || c === '，' || c === ';' || c === '\r' || c === '\n') {
+      if (c === ',' || c === '，' || c === ';' || c === ' ' || c === '\t' || c === '\r' || c === '\n') {
         flush();
         continue;
       }
@@ -198,15 +210,7 @@ export function splitTopLevel(s) {
           const end = findMatchingBrace(s, i);
           if (end !== -1) {
             cur += s.slice(i, end + 1);
-            i = end;
-            continue;
-          }
-        }
-        // SNBT 对象值 {key:...} 保底：若 cur 为空且前项或当前处于 key: 之后
-        if (cur.includes(':')) {
-          const end = findMatchingBrace(s, i);
-          if (end !== -1) {
-            cur += s.slice(i, end + 1);
+            flush();
             i = end;
             continue;
           }
@@ -239,6 +243,42 @@ export function splitTopLevel(s) {
     cur += c;
   }
   flush();
+  return out;
+}
+
+/** SNBT 专用顶层逗号切分（保留 key: value 中的空格与嵌套 {}/[]） */
+function splitSnbtTopLevel(s) {
+  const out = [];
+  let depth = 0;
+  let inQuote = null;
+  let esc = false;
+  let cur = '';
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (inQuote) {
+      cur += c;
+      if (esc) esc = false;
+      else if (c === '\\') esc = true;
+      else if (c === inQuote) inQuote = null;
+      continue;
+    }
+    if (c === '"' || c === "'") {
+      inQuote = c;
+      cur += c;
+      continue;
+    }
+    if (c === '{' || c === '[') depth++;
+    else if (c === '}' || c === ']') depth = Math.max(0, depth - 1);
+    else if (c === ',' && depth === 0) {
+      const t = cur.trim();
+      if (t) out.push(t);
+      cur = '';
+      continue;
+    }
+    cur += c;
+  }
+  const t = cur.trim();
+  if (t) out.push(t);
   return out;
 }
 
@@ -332,6 +372,35 @@ export function parseIotaExpression(rawInput, index = null) {
       }
     }
     return { kind: 'pattern', startDir, angles: seq.map((c) => CHAR_TO_ANGLE[c]) };
+  }
+
+  // HexParse 常用别名：pop (= mask_v，簿记员之策略 v)
+  if (raw.toLowerCase() === 'pop') {
+    return { kind: 'pattern', startDir: 2, angles: [4] };
+  }
+
+  // HexParse 注释：comment_<text>
+  if (/^comment_/i.test(raw)) {
+    return { kind: 'comment', value: raw.slice(8) };
+  }
+
+  // HexParse 字符串简写：str_<text>
+  if (/^str_/i.test(raw)) {
+    return { kind: 'string', value: raw.slice(4) };
+  }
+
+  // HexParse 数字简写：num_<n>
+  if (/^num_/i.test(raw)) {
+    const v = Number(raw.slice(4));
+    if (raw.length > 4 && !Number.isNaN(v)) {
+      return { kind: 'double', value: v };
+    }
+  }
+
+  // HexParse 类型字面量：type/item_<id>, type/block_<id>, type/entity_<id>, type/iota_<id>
+  const mHpType = raw.match(/^type\/(item|block|entity|iota)_(.+)$/i);
+  if (mHpType) {
+    return { kind: 'iota_type', value: `${mHpType[1].toLowerCase()}:${mHpType[2]}` };
   }
 
   // HexParse 向量简写：vec_x_y_z（缺省轴补 0）
@@ -504,7 +573,19 @@ export function parseIotaString(str, index = null) {
   if (!str) return { kind: 'unknown', label: '' };
   if (!str.startsWith('iota:')) {
     const p = parseIotaExpression(str, index);
-    return p ?? { kind: 'unknown', label: str };
+    if (p) return p;
+    const parts = splitTopLevel(str);
+    if (parts.length > 1) {
+      return {
+        kind: 'list',
+        items: parts.map((el) => {
+          if (el.startsWith('iota:')) return parseIotaString(el, index);
+          const item = parseIotaExpression(el, index);
+          return item ?? { kind: 'unknown', label: el };
+        }),
+      };
+    }
+    return { kind: 'unknown', label: str };
   }
   const raw = str.slice(5);
 
@@ -609,7 +690,7 @@ function parseSnbtValue(str) {
     const inner = str.slice(1, -1);
     const obj = {};
     if (inner.trim()) {
-      for (const kv of splitTopLevel(inner)) {
+      for (const kv of splitSnbtTopLevel(inner)) {
         const ci = findKeyColon(kv);
         if (ci <= 0) continue;
         const key = kv.slice(0, ci).trim().replace(/^"|"$/g, '');
@@ -626,7 +707,7 @@ function parseSnbtValue(str) {
       return body.split(',').map((p) => parseInt(p.trim(), 10)).filter((n) => !Number.isNaN(n));
     }
     const inner = str.slice(1, -1);
-    const parts = splitTopLevel(inner);
+    const parts = splitSnbtTopLevel(inner);
     if (!parts.length || (parts.length === 1 && parts[0] === '')) return [];
     if (parts.every((p) => /^-?\d+[bB]$/.test(p))) return parts.map((p) => parseInt(p, 10));
     if (parts.every((p) => /^-?\d+[iI]$/.test(p))) return parts.map((p) => parseInt(p, 10));
@@ -803,6 +884,8 @@ export function renderIotaHtml(iota, sizeOrOpts = 11, inListArg = false, depthAr
       return `<span class="hex-iota-tok hex-iota-item" title="${iota.kind === 'mote' ? '物元 Iota (Mote)' : '物品 Iota (Item)'}">${escapeHtml(iota.value ?? 'item')}</span>`;
     case 'gate':
       return `<span class="hex-iota-tok hex-iota-gate" title="门径 Iota (Gate)">Gate(${escapeHtml(iota.value ?? '')})</span>`;
+    case 'comment':
+      return `<span class="hex-iota-tok hex-iota-comment hex-iota-null" title="HexParse 注释">//${escapeHtml(iota.value ?? '')}</span>`;
     case 'list': {
       const bCls = `hex-iota-b${depth % 3}`;
       const items = iota.items || [];
