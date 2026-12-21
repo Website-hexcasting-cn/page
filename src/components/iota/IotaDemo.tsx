@@ -6,6 +6,7 @@ import {
   extractIotaFromSnbt,
   fetchResourceSnbt,
 } from '../../lib/iotaRender.js';
+import { createHexIndex } from '@hexcasting-cn/hex-renderer';
 import { hydrateHexContent } from '@hexcasting-cn/hex-renderer/hydrate';
 import { Button } from '../ui/button';
 import { cn } from '../ui/utils';
@@ -13,16 +14,17 @@ import { cn } from '../ui/utils';
 const EXAMPLES: Array<{ label: string; value: string }> = [
   { label: '意识之精思', value: 'iota:pattern{NORTH_EAST,qaq}' },
   { label: '数值 (double:)', value: 'iota:double:3.14' },
-  { label: '布尔 True / False', value: 'iota:boolean(true)' },
-  { label: '向量 (vec:{})', value: 'iota:vec:{1,2,-3}' },
+  { label: '布尔 True / False', value: 'iota:true' },
+  { label: '向量 (vec_)', value: 'iota:vec_1_2_-3' },
   { label: '跳转 Jump（红色）', value: 'iota:jump' },
   { label: '字符串 String（梅红色）', value: 'iota:"阿卡夏图书馆"' },
-  { label: '实体 Entity', value: 'iota:entity(小咩)' },
-  { label: '物品 Item', value: 'iota:item(紫水晶粉 ×16)' },
-  { label: '矩阵 Matrix', value: 'iota:matrix([[1,0],[0,1]])' },
-  { label: '门径 Gate', value: 'iota:gate(#0)' },
+  { label: '实体 Entity', value: 'iota:entity_小咩' },
+  { label: '物品 Item', value: 'iota:item_紫水晶粉×16' },
+  { label: '矩阵 Matrix', value: 'iota:mat_2_2_1_0_0_1' },
+  { label: '门径 Gate', value: 'iota:gate_#0' },
   { label: '空值 / 乱码', value: 'iota:garbage' },
   { label: '复合列表（彩虹嵌套括号）', value: 'iota:[pattern{NORTH_EAST,qaq}, jump, "Hex", [1, true, null]]' },
+  { label: 'HexParse 列表语法', value: '[duplicate, (eval), vec_0_1_0, entity_小咩, mat_2_2_1_0_0_1, gate_#0]' },
   { label: '站内 JSON 资源', value: 'iota:hexguide:get_caster.json' },
 ];
 
@@ -32,26 +34,29 @@ export default function IotaDemo() {
   const [error, setError] = useState('');
   const [darkPreview, setDarkPreview] = useState(false);
   const previewRef = useRef<HTMLDivElement | null>(null);
+  const indexRef = useRef<ReturnType<typeof createHexIndex> | null>(null);
+  const valueRef = useRef(value);
+  valueRef.current = value;
 
-  const renderNow = async (input: string) => {
+  const renderNow = async (input: string, idx = indexRef.current) => {
     const trimmed = input.trim();
     if (!trimmed) {
       setHtml('');
-      setError('输入 iota:... 语法开始预览');
+      setError('输入 iota:... 或 HexParse 语法开始预览');
       return;
     }
     setError('');
     try {
-      const parsed = parseIotaString(trimmed);
+      const parsed = parseIotaString(trimmed, idx);
       if (parsed.kind === 'resource') {
         const snbt = await fetchResourceSnbt(String(parsed.raw ?? ''));
         const extracted = extractIotaFromSnbt(snbt);
-        setHtml(renderIotaHtml(extracted, { pxPerStep: 15 }));
+        setHtml(renderIotaHtml(extracted, { pxPerStep: 15, index: idx }));
       } else if (parsed.kind === 'error') {
         setHtml('');
         setError(String(parsed.label ?? '解析失败'));
       } else {
-        setHtml(renderIotaHtml(parsed, { pxPerStep: 15 }));
+        setHtml(renderIotaHtml(parsed, { pxPerStep: 15, index: idx }));
       }
     } catch (e) {
       setHtml('');
@@ -60,7 +65,20 @@ export default function IotaDemo() {
   };
 
   useEffect(() => {
+    let active = true;
     renderNow(value);
+    fetch('/pattern-data/patterns.json', { headers: { Accept: 'application/json' } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (!active || !json) return;
+        const list = Array.isArray(json) ? json : json.patterns;
+        if (Array.isArray(list)) {
+          indexRef.current = createHexIndex(list);
+          renderNow(valueRef.current, indexRef.current);
+        }
+      })
+      .catch(() => {});
+    return () => { active = false; };
   }, []);
 
   useEffect(() => {

@@ -80,8 +80,8 @@ function buildCmTheme(isDark: boolean) {
 }
 
 const SPELL_SNIPPET = `\n\`\`\`hex\n// 你的法术示例\nhexcasting:get_caster\nhexcasting:entity_pos/eye\nNumerical Reflection: 5\n\`\`\`\n`;
-const STACK_SNIPPET = `\n\`\`\`hexstack\n+ (0, 64, 0) # 新入栈\n- jump       # 被消耗\n"hello"\nravenmind: entity(小咩)\n\`\`\`\n`;
-const TRACE_SNIPPET = `\n\`\`\`hextrace\nstep: hexcasting:get_caster | 意识之精思\nstack:\n+ entity(小咩)\n---\nstep: hexcasting:entity_pos/eye | 指南针之纯化\nstack:\n- entity(小咩)\n+ (0, 65.6, 0)\n\`\`\`\n`;
+const STACK_SNIPPET = `\n\`\`\`hexstack\n+ vec_0_64_0 # 新入栈\n- jump       # 被消耗\n"hello"\nravenmind: entity_小咩\n\`\`\`\n`;
+const TRACE_SNIPPET = `\n\`\`\`hextrace\nstep: hexcasting:get_caster | 意识之精思\nstack:\n+ entity_小咩\n---\nstep: hexcasting:entity_pos/eye | 指南针之纯化\nstack:\n- entity_小咩\n+ vec_0_65.6_0\n\`\`\`\n`;
 
 export function HexEditor({
   patternsUrl = '/pattern-data/patterns.json',

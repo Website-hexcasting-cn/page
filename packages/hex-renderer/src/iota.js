@@ -133,7 +133,7 @@ function findMatchingBrace(s, start) {
   return -1;
 }
 
-/** 按 HexParse 语义分割顶层元素（()/{} 始终为内省/反思，\ 始终为考察，仅保留 pattern{}/vec:{} 整体） */
+/** 按 HexParse 语义分割顶层元素（空格/Tab/换行/逗号/分号分隔，()/{}/\ 与 [] 边界自动切分，保留 :pat[] / pattern{} / vec:{} 整体） */
 export function splitTopLevel(s) {
   const out = [];
   let depth = 0;
@@ -151,10 +151,14 @@ export function splitTopLevel(s) {
       cur += c;
       if (esc) esc = false;
       else if (c === '\\') esc = true;
-      else if (c === inQuote) inQuote = null;
+      else if (c === inQuote) {
+        inQuote = null;
+        if (depth === 0) flush();
+      }
       continue;
     }
     if (c === '"' || c === "'") {
+      if (depth === 0) flush();
       inQuote = c;
       cur += c;
       continue;
@@ -178,17 +182,25 @@ export function splitTopLevel(s) {
       }
     }
     if (c === '[') {
+      if (depth === 0 && cur.trim().toLowerCase() !== ':pat') {
+        flush();
+      }
       depth++;
       cur += c;
       continue;
     }
     if (c === ']') {
-      depth = Math.max(0, depth - 1);
       cur += c;
+      if (depth > 0) {
+        depth--;
+        if (depth === 0) flush();
+      } else {
+        flush();
+      }
       continue;
     }
     if (depth === 0) {
-      if (c === ',' || c === '，' || c === ';' || c === '\r' || c === '\n') {
+      if (c === ',' || c === '，' || c === ';' || c === ' ' || c === '\t' || c === '\r' || c === '\n') {
         flush();
         continue;
       }
@@ -198,15 +210,7 @@ export function splitTopLevel(s) {
           const end = findMatchingBrace(s, i);
           if (end !== -1) {
             cur += s.slice(i, end + 1);
-            i = end;
-            continue;
-          }
-        }
-        // SNBT 对象值 {key:...} 保底：若 cur 为空且前项或当前处于 key: 之后
-        if (cur.includes(':')) {
-          const end = findMatchingBrace(s, i);
-          if (end !== -1) {
-            cur += s.slice(i, end + 1);
+            flush();
             i = end;
             continue;
           }
@@ -239,6 +243,42 @@ export function splitTopLevel(s) {
     cur += c;
   }
   flush();
+  return out;
+}
+
+/** SNBT 专用顶层逗号切分（保留 key: value 中的空格与嵌套 {}/[]） */
+function splitSnbtTopLevel(s) {
+  const out = [];
+  let depth = 0;
+  let inQuote = null;
+  let esc = false;
+  let cur = '';
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (inQuote) {
+      cur += c;
+      if (esc) esc = false;
+      else if (c === '\\') esc = true;
+      else if (c === inQuote) inQuote = null;
+      continue;
+    }
+    if (c === '"' || c === "'") {
+      inQuote = c;
+      cur += c;
+      continue;
+    }
+    if (c === '{' || c === '[') depth++;
+    else if (c === '}' || c === ']') depth = Math.max(0, depth - 1);
+    else if (c === ',' && depth === 0) {
+      const t = cur.trim();
+      if (t) out.push(t);
+      cur = '';
+      continue;
+    }
+    cur += c;
+  }
+  const t = cur.trim();
+  if (t) out.push(t);
   return out;
 }
 
@@ -334,6 +374,67 @@ export function parseIotaExpression(rawInput, index = null) {
     return { kind: 'pattern', startDir, angles: seq.map((c) => CHAR_TO_ANGLE[c]) };
   }
 
+  // HexParse 常用别名：pop (= mask_v，簿记员之策略 v)
+  if (raw.toLowerCase() === 'pop') {
+    return { kind: 'pattern', startDir: 2, angles: [4] };
+  }
+
+  // HexParse 注释：comment_<text>
+  if (/^comment_/i.test(raw)) {
+    return { kind: 'comment', value: raw.slice(8) };
+  }
+
+  // HexParse 字符串简写：str_<text>
+  if (/^str_/i.test(raw)) {
+    return { kind: 'string', value: raw.slice(4) };
+  }
+
+  // HexParse 类型字面量：type_<id>, type/iota_<id>, type/item_<id>, type/block_<id>, type/entity_<id>
+  const mHpType = raw.match(/^type(?:\/(item|block|entity|iota))?_(.+)$/i);
+  if (mHpType) {
+    const sub = (mHpType[1] || 'iota').toLowerCase();
+    return { kind: 'iota_type', value: `${sub}:${mHpType[2]}` };
+  }
+
+  // HexParse 实体：entity_<名或UUID>
+  if (/^entity_/i.test(raw) && raw.length > 7) {
+    return { kind: 'entity', value: raw.slice(7) };
+  }
+
+  // HexParse 矩阵：mat_<...> / matrix_<...>
+  const mHpMat = raw.match(/^mat(?:rix)?_(.+)$/i);
+  if (mHpMat) {
+    let val = mHpMat[1];
+    const parts = val.split('_');
+    if (parts.length >= 2 && /^\d+$/.test(parts[0]) && /^\d+$/.test(parts[1])) {
+      const dim = `${parts[0]}×${parts[1]}`;
+      val = parts.length > 2 ? `${dim}: ${parts.slice(2).join(', ')}` : dim;
+    }
+    return { kind: 'matrix', value: val };
+  }
+
+  // HexParse 门径：gate / gate_<...>
+  if (raw.toLowerCase() === 'gate') {
+    return { kind: 'gate', value: '' };
+  }
+  if (/^gate_/i.test(raw) && raw.length > 5) {
+    return { kind: 'gate', value: raw.slice(5).replace(/_/g, ', ') };
+  }
+
+  // HexParse 物元与物品：mote_<...> / item_<...>
+  if (/^mote_/i.test(raw) && raw.length > 5) {
+    return { kind: 'mote', value: raw.slice(5) };
+  }
+  if (/^item_/i.test(raw) && raw.length > 5) {
+    return { kind: 'item', value: raw.slice(5) };
+  }
+
+  // 跳转带标签：jump_<标签> / continuation_<标签>
+  const mHpJump = raw.match(/^(?:jump|continuation)_(.+)$/i);
+  if (mHpJump) {
+    return { kind: 'continuation', label: `Jump(${mHpJump[1]})` };
+  }
+
   // HexParse 向量简写：vec_x_y_z（缺省轴补 0）
   if (/^vec_/i.test(raw)) {
     const frags = raw.split('_').slice(1);
@@ -358,39 +459,15 @@ export function parseIotaExpression(rawInput, index = null) {
     return { kind: 'continuation', label: 'Jump' };
   }
 
-  let m;
-  if ((m = raw.match(/^(?:jump|continuation)\s*\((.*)\)$/i))) {
-    const inner = m[1].trim();
-    return { kind: 'continuation', label: inner ? `Jump(${inner})` : 'Jump' };
-  }
-
-  if ((m = raw.match(/^boolean\s*\((.*)\)$/i))) {
-    const inner = m[1].trim().toLowerCase();
-    if (inner === 'true') return { kind: 'boolean', value: true };
-    if (inner === 'false') return { kind: 'boolean', value: false };
-    return null;
-  }
-
-  // 字符串："hello" 或 string("hello") / string(hello)
+  // 字符串："hello"
   if ((raw.startsWith('"') && raw.endsWith('"') && raw.length >= 2) ||
       (raw.startsWith("'") && raw.endsWith("'") && raw.length >= 2)) {
     return { kind: 'string', value: raw.slice(1, -1).replace(/\\(["'\\])/g, '$1') };
   }
-  if ((m = raw.match(/^string\s*\((.*)\)$/is))) {
-    let val = m[1].trim();
-    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-      val = val.slice(1, -1);
-    }
-    return { kind: 'string', value: val };
-  }
 
-  // 数字：double:3.14 / double(42) / 裸数字 -42, 3.14
+  // 数字：double:3.14 / 裸数字 -42, 3.14
   if (raw.startsWith('double:')) {
     const v = parseFloat(raw.slice(7));
-    return Number.isNaN(v) ? null : { kind: 'double', value: v };
-  }
-  if ((m = raw.match(/^double\s*\((.*)\)$/i))) {
-    const v = parseFloat(m[1].trim());
     return Number.isNaN(v) ? null : { kind: 'double', value: v };
   }
   if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(raw)) {
@@ -398,48 +475,22 @@ export function parseIotaExpression(rawInput, index = null) {
     return Number.isNaN(v) ? null : { kind: 'double', value: v };
   }
 
-  // 向量：vec:{x,y,z} / vec3(x,y,z) / (x, y, z)
-  if ((m = raw.match(/^(?:vec:\{([^}]+)\}|vec3\s*\(([^)]+)\)|\(([^,()]+,[^,()]+,[^,()]+)\))$/i))) {
-    const inner = m[1] ?? m[2] ?? m[3];
-    const parts = inner.split(',').map((s) => parseFloat(s.trim()));
+  // 向量：vec:{x,y,z}（HexParse 推荐 vec_x_y_z）
+  const mVec = raw.match(/^vec:\{([^}]+)\}$/i);
+  if (mVec) {
+    const parts = mVec[1].split(',').map((s) => parseFloat(s.trim()));
     if (parts.length === 3 && parts.every((n) => !Number.isNaN(n))) {
       return { kind: 'vec3', x: parts[0], y: parts[1], z: parts[2] };
     }
     return null;
   }
 
-  // 实体：entity(名称) / entity:名称 / @名称
-  if ((m = raw.match(/^entity\s*\((.*)\)$/is))) {
-    return { kind: 'entity', value: m[1].trim() };
-  }
+  // 实体：entity:名称 / @名称（HexParse 推荐 entity_名称）
   if (raw.startsWith('entity:') && raw.length > 7) {
     return { kind: 'entity', value: raw.slice(7).trim() };
   }
   if (raw.startsWith('@') && raw.length > 1) {
     return { kind: 'entity', value: raw.slice(1).trim() };
-  }
-
-  // 物品 / 物元：item(...) / mote(...)
-  if ((m = raw.match(/^item\s*\((.*)\)$/is))) {
-    return { kind: 'item', value: m[1].trim() };
-  }
-  if ((m = raw.match(/^mote\s*\((.*)\)$/is))) {
-    return { kind: 'mote', value: m[1].trim() };
-  }
-
-  // 矩阵：matrix(...) / mat(...)
-  if ((m = raw.match(/^(?:matrix|mat)\s*\((.*)\)$/is))) {
-    return { kind: 'matrix', value: m[1].trim() };
-  }
-
-  // Iota 类型：type(...) / iota_type(...)
-  if ((m = raw.match(/^(?:iota_type|type)\s*\((.*)\)$/is))) {
-    return { kind: 'iota_type', value: m[1].trim() };
-  }
-
-  // 门径：gate(...)
-  if ((m = raw.match(/^gate\s*\((.*)\)$/is))) {
-    return { kind: 'gate', value: m[1].trim() };
   }
 
   // 图案：pattern{NORTH_EAST,qqaeaae}
@@ -504,7 +555,19 @@ export function parseIotaString(str, index = null) {
   if (!str) return { kind: 'unknown', label: '' };
   if (!str.startsWith('iota:')) {
     const p = parseIotaExpression(str, index);
-    return p ?? { kind: 'unknown', label: str };
+    if (p) return p;
+    const parts = splitTopLevel(str);
+    if (parts.length > 1) {
+      return {
+        kind: 'list',
+        items: parts.map((el) => {
+          if (el.startsWith('iota:')) return parseIotaString(el, index);
+          const item = parseIotaExpression(el, index);
+          return item ?? { kind: 'unknown', label: el };
+        }),
+      };
+    }
+    return { kind: 'unknown', label: str };
   }
   const raw = str.slice(5);
 
@@ -609,7 +672,7 @@ function parseSnbtValue(str) {
     const inner = str.slice(1, -1);
     const obj = {};
     if (inner.trim()) {
-      for (const kv of splitTopLevel(inner)) {
+      for (const kv of splitSnbtTopLevel(inner)) {
         const ci = findKeyColon(kv);
         if (ci <= 0) continue;
         const key = kv.slice(0, ci).trim().replace(/^"|"$/g, '');
@@ -626,7 +689,7 @@ function parseSnbtValue(str) {
       return body.split(',').map((p) => parseInt(p.trim(), 10)).filter((n) => !Number.isNaN(n));
     }
     const inner = str.slice(1, -1);
-    const parts = splitTopLevel(inner);
+    const parts = splitSnbtTopLevel(inner);
     if (!parts.length || (parts.length === 1 && parts[0] === '')) return [];
     if (parts.every((p) => /^-?\d+[bB]$/.test(p))) return parts.map((p) => parseInt(p, 10));
     if (parts.every((p) => /^-?\d+[iI]$/.test(p))) return parts.map((p) => parseInt(p, 10));
@@ -801,8 +864,12 @@ export function renderIotaHtml(iota, sizeOrOpts = 11, inListArg = false, depthAr
     case 'item':
     case 'mote':
       return `<span class="hex-iota-tok hex-iota-item" title="${iota.kind === 'mote' ? '物元 Iota (Mote)' : '物品 Iota (Item)'}">${escapeHtml(iota.value ?? 'item')}</span>`;
-    case 'gate':
-      return `<span class="hex-iota-tok hex-iota-gate" title="门径 Iota (Gate)">Gate(${escapeHtml(iota.value ?? '')})</span>`;
+    case 'gate': {
+      const gv = iota.value ? `Gate(${escapeHtml(iota.value)})` : 'Gate';
+      return `<span class="hex-iota-tok hex-iota-gate" title="门径 Iota (Gate)">${gv}</span>`;
+    }
+    case 'comment':
+      return `<span class="hex-iota-tok hex-iota-comment hex-iota-null" title="HexParse 注释">//${escapeHtml(iota.value ?? '')}</span>`;
     case 'list': {
       const bCls = `hex-iota-b${depth % 3}`;
       const items = iota.items || [];
