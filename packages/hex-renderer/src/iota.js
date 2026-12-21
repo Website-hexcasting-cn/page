@@ -345,6 +345,96 @@ export function parseIotaExpression(rawInput, index = null) {
     };
   }
 
+  // 嵌套列表：[a, b, ...]
+  if (raw.startsWith('[') && raw.endsWith(']')) {
+    const inner = raw.slice(1, -1).trim();
+    if (!inner) return { kind: 'list', items: [] };
+    const items = splitTopLevel(inner)
+      .map((el) => {
+        if (el.startsWith('iota:')) return parseIotaString(el, index);
+        const p = parseIotaExpression(el, index);
+        return p ?? { kind: 'unknown', label: el };
+      })
+      .filter((k) => k && k.kind !== 'error');
+    return { kind: 'list', items };
+  }
+
+  // 字符串："hello"
+  if ((raw.startsWith('"') && raw.endsWith('"') && raw.length >= 2) ||
+      (raw.startsWith("'") && raw.endsWith("'") && raw.length >= 2)) {
+    return { kind: 'string', value: raw.slice(1, -1).replace(/\\(["'\\])/g, '$1') };
+  }
+
+  // HexParse 固定常量（ToMiscConst）：优先于普通图案
+  if (raw === 'self' || raw === 'myself') return { kind: 'entity', value: 'self' };
+  if (raw === 'null' || raw === 'Null') return { kind: 'null' };
+  if (raw === 'garbage' || raw === 'Garbage' || raw === '乱码') return { kind: 'garbage' };
+  if (raw === 'true' || raw === 'True') return { kind: 'boolean', value: true };
+  if (raw === 'false' || raw === 'False') return { kind: 'boolean', value: false };
+  if (raw === 'jump' || raw === 'Jump' || raw === 'continuation' || raw === '跳转') {
+    return { kind: 'continuation', label: 'Jump' };
+  }
+
+  // 显式无歧义前缀语法：double: / vec:{...} / entity: / @ / pattern{...}
+  if (raw.startsWith('double:')) {
+    const v = parseFloat(raw.slice(7));
+    return Number.isNaN(v) ? null : { kind: 'double', value: v };
+  }
+  const mVec = raw.match(/^vec:\{([^}]+)\}$/i);
+  if (mVec) {
+    const parts = mVec[1].split(',').map((s) => parseFloat(s.trim()));
+    if (parts.length === 3 && parts.every((n) => !Number.isNaN(n))) {
+      return { kind: 'vec3', x: parts[0], y: parts[1], z: parts[2] };
+    }
+    return null;
+  }
+  if (raw.startsWith('entity:') && raw.length > 7) {
+    return { kind: 'entity', value: raw.slice(7).trim() };
+  }
+  if (raw.startsWith('@') && raw.length > 1) {
+    return { kind: 'entity', value: raw.slice(1).trim() };
+  }
+  if (raw.startsWith('pattern{') && raw.endsWith('}')) {
+    const inner = raw.slice(8, -1);
+    const comma = inner.indexOf(',');
+    if (comma > 0) {
+      const dirName = inner.slice(0, comma).trim().toUpperCase();
+      const sig = inner.slice(comma + 1).trim().toLowerCase();
+      const startDir = DIR_NAMES.indexOf(dirName);
+      if (startDir >= 0 && sig) {
+        const angles = [...sig].map((c) => CHAR_TO_ANGLE[c]).filter((a) => a !== undefined);
+        if (angles.length === sig.length) return { kind: 'pattern', startDir, angles };
+      }
+    }
+    return null;
+  }
+
+  // 裸数字 -42, 3.14
+  if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(raw)) {
+    const v = parseFloat(raw);
+    return Number.isNaN(v) ? null : { kind: 'double', value: v };
+  }
+
+  // 已注册图案名 / ID / 签名优先匹配（对齐 HexParse ParserMain：ToPattern.NORMAL/GREAT 优先于所有下划线前缀构造器，避免 entity_pos/eye、item_name、type_equals、type/item_held、vec_dist 等被拦截）
+  if (index && typeof index.resolvePattern === 'function') {
+    const r = index.resolvePattern(raw);
+    if (r) {
+      return {
+        kind: 'pattern',
+        startDir: r.startDir,
+        angles: r.angles,
+        reg: r.reg,
+        nameZh: r.nameZh,
+        nameEn: r.nameEn,
+        args: r.args,
+        mod: r.mod,
+        bookUrl: r.bookUrl,
+        greatSpell: r.greatSpell,
+        special: r.special,
+      };
+    }
+  }
+
   // HexParse 原始笔顺图案：_<angles>（默认 EAST 起始）
   if (/^_[wedsaq]+$/i.test(raw)) {
     const sig = raw.slice(1).toLowerCase();
@@ -447,99 +537,6 @@ export function parseIotaExpression(rawInput, index = null) {
         axes[i] = v;
       }
       if (ok) return { kind: 'vec3', x: axes[0], y: axes[1], z: axes[2] };
-    }
-  }
-
-  if (raw === 'self' || raw === 'myself') return { kind: 'entity', value: 'self' };
-  if (raw === 'null' || raw === 'Null') return { kind: 'null' };
-  if (raw === 'garbage' || raw === 'Garbage' || raw === '乱码') return { kind: 'garbage' };
-  if (raw === 'true' || raw === 'True') return { kind: 'boolean', value: true };
-  if (raw === 'false' || raw === 'False') return { kind: 'boolean', value: false };
-  if (raw === 'jump' || raw === 'Jump' || raw === 'continuation' || raw === '跳转') {
-    return { kind: 'continuation', label: 'Jump' };
-  }
-
-  // 字符串："hello"
-  if ((raw.startsWith('"') && raw.endsWith('"') && raw.length >= 2) ||
-      (raw.startsWith("'") && raw.endsWith("'") && raw.length >= 2)) {
-    return { kind: 'string', value: raw.slice(1, -1).replace(/\\(["'\\])/g, '$1') };
-  }
-
-  // 数字：double:3.14 / 裸数字 -42, 3.14
-  if (raw.startsWith('double:')) {
-    const v = parseFloat(raw.slice(7));
-    return Number.isNaN(v) ? null : { kind: 'double', value: v };
-  }
-  if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(raw)) {
-    const v = parseFloat(raw);
-    return Number.isNaN(v) ? null : { kind: 'double', value: v };
-  }
-
-  // 向量：vec:{x,y,z}（HexParse 推荐 vec_x_y_z）
-  const mVec = raw.match(/^vec:\{([^}]+)\}$/i);
-  if (mVec) {
-    const parts = mVec[1].split(',').map((s) => parseFloat(s.trim()));
-    if (parts.length === 3 && parts.every((n) => !Number.isNaN(n))) {
-      return { kind: 'vec3', x: parts[0], y: parts[1], z: parts[2] };
-    }
-    return null;
-  }
-
-  // 实体：entity:名称 / @名称（HexParse 推荐 entity_名称）
-  if (raw.startsWith('entity:') && raw.length > 7) {
-    return { kind: 'entity', value: raw.slice(7).trim() };
-  }
-  if (raw.startsWith('@') && raw.length > 1) {
-    return { kind: 'entity', value: raw.slice(1).trim() };
-  }
-
-  // 图案：pattern{NORTH_EAST,qqaeaae}
-  if (raw.startsWith('pattern{') && raw.endsWith('}')) {
-    const inner = raw.slice(8, -1);
-    const comma = inner.indexOf(',');
-    if (comma > 0) {
-      const dirName = inner.slice(0, comma).trim().toUpperCase();
-      const sig = inner.slice(comma + 1).trim().toLowerCase();
-      const startDir = DIR_NAMES.indexOf(dirName);
-      if (startDir >= 0 && sig) {
-        const angles = [...sig].map((c) => CHAR_TO_ANGLE[c]).filter((a) => a !== undefined);
-        if (angles.length === sig.length) return { kind: 'pattern', startDir, angles };
-      }
-    }
-    return null;
-  }
-
-  // 嵌套列表：[a, b, ...]
-  if (raw.startsWith('[') && raw.endsWith(']')) {
-    const inner = raw.slice(1, -1).trim();
-    if (!inner) return { kind: 'list', items: [] };
-    const items = splitTopLevel(inner)
-      .map((el) => {
-        if (el.startsWith('iota:')) return parseIotaString(el, index);
-        const p = parseIotaExpression(el, index);
-        return p ?? { kind: 'unknown', label: el };
-      })
-      .filter((k) => k && k.kind !== 'error');
-    return { kind: 'list', items };
-  }
-
-  // 裸图案名 / ID / 签名兜底（提供 index 时与 :pat[...] 保持一致）
-  if (index && typeof index.resolvePattern === 'function') {
-    const r = index.resolvePattern(raw);
-    if (r) {
-      return {
-        kind: 'pattern',
-        startDir: r.startDir,
-        angles: r.angles,
-        reg: r.reg,
-        nameZh: r.nameZh,
-        nameEn: r.nameEn,
-        args: r.args,
-        mod: r.mod,
-        bookUrl: r.bookUrl,
-        greatSpell: r.greatSpell,
-        special: r.special,
-      };
     }
   }
 
