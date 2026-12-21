@@ -389,14 +389,6 @@ export function parseIotaExpression(rawInput, index = null) {
     return { kind: 'string', value: raw.slice(4) };
   }
 
-  // HexParse 数字简写：num_<n>
-  if (/^num_/i.test(raw)) {
-    const v = Number(raw.slice(4));
-    if (raw.length > 4 && !Number.isNaN(v)) {
-      return { kind: 'double', value: v };
-    }
-  }
-
   // HexParse 类型字面量：type/item_<id>, type/block_<id>, type/entity_<id>, type/iota_<id>
   const mHpType = raw.match(/^type\/(item|block|entity|iota)_(.+)$/i);
   if (mHpType) {
