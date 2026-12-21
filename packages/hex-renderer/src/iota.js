@@ -106,13 +106,45 @@ export function parseNbt(bytes) {
   return readTag(10);
 }
 
-/** 按括号和引号深度分割顶层逗号 */
+const BRACE_PREFIX_RE = /^(?:pattern|vec:)$/i;
+
+function findMatchingBrace(s, start) {
+  let depth = 0;
+  let inQuote = null;
+  let esc = false;
+  for (let i = start; i < s.length; i++) {
+    const c = s[i];
+    if (inQuote) {
+      if (esc) esc = false;
+      else if (c === '\\') esc = true;
+      else if (c === inQuote) inQuote = null;
+      continue;
+    }
+    if (c === '"' || c === "'") {
+      inQuote = c;
+      continue;
+    }
+    if (c === '{') depth++;
+    else if (c === '}') {
+      depth--;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+/** 按 HexParse 语义分割顶层元素（()/{} 始终为内省/反思，\ 始终为考察，仅保留 pattern{}/vec:{} 整体） */
 export function splitTopLevel(s) {
   const out = [];
   let depth = 0;
   let inQuote = null;
   let esc = false;
   let cur = '';
+  const flush = () => {
+    const t = cur.trim();
+    if (t) out.push(t);
+    cur = '';
+  };
   for (let i = 0; i < s.length; i++) {
     const c = s[i];
     if (inQuote) {
@@ -127,16 +159,86 @@ export function splitTopLevel(s) {
       cur += c;
       continue;
     }
-    if (c === '{' || c === '[' || c === '(') depth++;
-    else if (c === '}' || c === ']' || c === ')') depth = Math.max(0, depth - 1);
-    if (c === ',' && depth === 0) {
-      out.push(cur.trim());
-      cur = '';
-    } else {
-      cur += c;
+    // HexParse 行注释 // 与块注释 /* ... */
+    if (depth === 0 && c === '/' && i + 1 < s.length) {
+      const nxt = s[i + 1];
+      if (nxt === '/') {
+        flush();
+        const nl = s.indexOf('\n', i + 2);
+        if (nl === -1) break;
+        i = nl;
+        continue;
+      }
+      if (nxt === '*') {
+        flush();
+        const end = s.indexOf('*/', i + 2);
+        if (end === -1) break;
+        i = end + 1;
+        continue;
+      }
     }
+    if (c === '[') {
+      depth++;
+      cur += c;
+      continue;
+    }
+    if (c === ']') {
+      depth = Math.max(0, depth - 1);
+      cur += c;
+      continue;
+    }
+    if (depth === 0) {
+      if (c === ',' || c === '，' || c === ';' || c === '\r' || c === '\n') {
+        flush();
+        continue;
+      }
+      if (c === '{') {
+        const buf = cur.trim();
+        if (buf && BRACE_PREFIX_RE.test(buf)) {
+          const end = findMatchingBrace(s, i);
+          if (end !== -1) {
+            cur += s.slice(i, end + 1);
+            i = end;
+            continue;
+          }
+        }
+        // SNBT 对象值 {key:...} 保底：若 cur 为空且前项或当前处于 key: 之后
+        if (cur.includes(':')) {
+          const end = findMatchingBrace(s, i);
+          if (end !== -1) {
+            cur += s.slice(i, end + 1);
+            i = end;
+            continue;
+          }
+        }
+        flush();
+        out.push('{');
+        continue;
+      }
+      if (c === '}') {
+        flush();
+        out.push('}');
+        continue;
+      }
+      if (c === '(') {
+        flush();
+        out.push('(');
+        continue;
+      }
+      if (c === ')') {
+        flush();
+        out.push(')');
+        continue;
+      }
+      if (c === '\\') {
+        flush();
+        out.push('\\');
+        continue;
+      }
+    }
+    cur += c;
   }
-  if (cur.trim()) out.push(cur.trim());
+  flush();
   return out;
 }
 
@@ -168,6 +270,86 @@ export function parseIotaExpression(rawInput, index = null) {
     }
   }
 
+  // HexParse 元图案简写：( / { 内省， ) / } 反思， \ 考察
+  if (raw === '(' || raw === '{' || raw === ')' || raw === '}' || raw === '\\') {
+    const meta = (raw === '(' || raw === '{')
+      ? { id: 'open_paren', startDir: 4, angles: [5, 5, 5], nameZh: '内省', nameEn: 'Introspection' }
+      : (raw === ')' || raw === '}')
+        ? { id: 'close_paren', startDir: 1, angles: [1, 1, 1], nameZh: '反思', nameEn: 'Retrospection' }
+        : { id: 'escape', startDir: 4, angles: [5, 5, 5, 4, 0], nameZh: '考察', nameEn: 'Consideration' };
+    if (index && typeof index.resolvePattern === 'function') {
+      const r = index.resolvePattern(meta.id);
+      if (r) {
+        return {
+          kind: 'pattern',
+          startDir: r.startDir,
+          angles: r.angles,
+          reg: r.reg,
+          nameZh: r.nameZh,
+          nameEn: r.nameEn,
+          args: r.args,
+          mod: r.mod,
+          bookUrl: r.bookUrl,
+          greatSpell: r.greatSpell,
+          special: r.special,
+        };
+      }
+    }
+    return {
+      kind: 'pattern',
+      startDir: meta.startDir,
+      angles: meta.angles,
+      reg: `hexcasting:${meta.id}`,
+      nameZh: meta.nameZh,
+      nameEn: meta.nameEn,
+    };
+  }
+
+  // HexParse 原始笔顺图案：_<angles>（默认 EAST 起始）
+  if (/^_[wedsaq]+$/i.test(raw)) {
+    const sig = raw.slice(1).toLowerCase();
+    return { kind: 'pattern', startDir: 1, angles: [...sig].map((c) => CHAR_TO_ANGLE[c]) };
+  }
+
+  // HexParse 簿记员之策略：mask_[-v]+（与 ConstParsers.TO_MASK 算法一致）
+  if (/^mask_[-v]+$/i.test(raw)) {
+    const bits = raw.slice(5).toLowerCase();
+    const seq = [];
+    let line = true;
+    let startDir = 1; // EAST
+    if (bits[0] === 'v') {
+      line = false;
+      seq.push('a');
+      startDir = 2; // SOUTH_EAST
+    }
+    for (let i = 1; i < bits.length; i++) {
+      if (bits[i] === '-') {
+        seq.push(line ? 'w' : 'e');
+        line = true;
+      } else {
+        seq.push(line ? 'e' : 'd', 'a');
+        line = false;
+      }
+    }
+    return { kind: 'pattern', startDir, angles: seq.map((c) => CHAR_TO_ANGLE[c]) };
+  }
+
+  // HexParse 向量简写：vec_x_y_z（缺省轴补 0）
+  if (/^vec_/i.test(raw)) {
+    const frags = raw.split('_').slice(1);
+    if (frags.length >= 1 && frags.length <= 3) {
+      const axes = [0, 0, 0];
+      let ok = true;
+      for (let i = 0; i < frags.length; i++) {
+        const v = Number(frags[i]);
+        if (!frags[i] || Number.isNaN(v)) { ok = false; break; }
+        axes[i] = v;
+      }
+      if (ok) return { kind: 'vec3', x: axes[0], y: axes[1], z: axes[2] };
+    }
+  }
+
+  if (raw === 'self' || raw === 'myself') return { kind: 'entity', value: 'self' };
   if (raw === 'null' || raw === 'Null') return { kind: 'null' };
   if (raw === 'garbage' || raw === 'Garbage' || raw === '乱码') return { kind: 'garbage' };
   if (raw === 'true' || raw === 'True') return { kind: 'boolean', value: true };
@@ -288,6 +470,26 @@ export function parseIotaExpression(rawInput, index = null) {
       })
       .filter((k) => k && k.kind !== 'error');
     return { kind: 'list', items };
+  }
+
+  // 裸图案名 / ID / 签名兜底（提供 index 时与 :pat[...] 保持一致）
+  if (index && typeof index.resolvePattern === 'function') {
+    const r = index.resolvePattern(raw);
+    if (r) {
+      return {
+        kind: 'pattern',
+        startDir: r.startDir,
+        angles: r.angles,
+        reg: r.reg,
+        nameZh: r.nameZh,
+        nameEn: r.nameEn,
+        args: r.args,
+        mod: r.mod,
+        bookUrl: r.bookUrl,
+        greatSpell: r.greatSpell,
+        special: r.special,
+      };
+    }
   }
 
   return null;
