@@ -389,10 +389,50 @@ export function parseIotaExpression(rawInput, index = null) {
     return { kind: 'string', value: raw.slice(4) };
   }
 
-  // HexParse 类型字面量：type/item_<id>, type/block_<id>, type/entity_<id>, type/iota_<id>
-  const mHpType = raw.match(/^type\/(item|block|entity|iota)_(.+)$/i);
+  // HexParse 类型字面量：type_<id>, type/iota_<id>, type/item_<id>, type/block_<id>, type/entity_<id>
+  const mHpType = raw.match(/^type(?:\/(item|block|entity|iota))?_(.+)$/i);
   if (mHpType) {
-    return { kind: 'iota_type', value: `${mHpType[1].toLowerCase()}:${mHpType[2]}` };
+    const sub = (mHpType[1] || 'iota').toLowerCase();
+    return { kind: 'iota_type', value: `${sub}:${mHpType[2]}` };
+  }
+
+  // HexParse 实体：entity_<名或UUID>
+  if (/^entity_/i.test(raw) && raw.length > 7) {
+    return { kind: 'entity', value: raw.slice(7) };
+  }
+
+  // HexParse 矩阵：mat_<...> / matrix_<...>
+  const mHpMat = raw.match(/^mat(?:rix)?_(.+)$/i);
+  if (mHpMat) {
+    let val = mHpMat[1];
+    const parts = val.split('_');
+    if (parts.length >= 2 && /^\d+$/.test(parts[0]) && /^\d+$/.test(parts[1])) {
+      const dim = `${parts[0]}×${parts[1]}`;
+      val = parts.length > 2 ? `${dim}: ${parts.slice(2).join(', ')}` : dim;
+    }
+    return { kind: 'matrix', value: val };
+  }
+
+  // HexParse 门径：gate / gate_<...>
+  if (raw.toLowerCase() === 'gate') {
+    return { kind: 'gate', value: '' };
+  }
+  if (/^gate_/i.test(raw) && raw.length > 5) {
+    return { kind: 'gate', value: raw.slice(5).replace(/_/g, ', ') };
+  }
+
+  // HexParse 物元与物品：mote_<...> / item_<...>
+  if (/^mote_/i.test(raw) && raw.length > 5) {
+    return { kind: 'mote', value: raw.slice(5) };
+  }
+  if (/^item_/i.test(raw) && raw.length > 5) {
+    return { kind: 'item', value: raw.slice(5) };
+  }
+
+  // 跳转带标签：jump_<标签> / continuation_<标签>
+  const mHpJump = raw.match(/^(?:jump|continuation)_(.+)$/i);
+  if (mHpJump) {
+    return { kind: 'continuation', label: `Jump(${mHpJump[1]})` };
   }
 
   // HexParse 向量简写：vec_x_y_z（缺省轴补 0）
@@ -419,39 +459,15 @@ export function parseIotaExpression(rawInput, index = null) {
     return { kind: 'continuation', label: 'Jump' };
   }
 
-  let m;
-  if ((m = raw.match(/^(?:jump|continuation)\s*\((.*)\)$/i))) {
-    const inner = m[1].trim();
-    return { kind: 'continuation', label: inner ? `Jump(${inner})` : 'Jump' };
-  }
-
-  if ((m = raw.match(/^boolean\s*\((.*)\)$/i))) {
-    const inner = m[1].trim().toLowerCase();
-    if (inner === 'true') return { kind: 'boolean', value: true };
-    if (inner === 'false') return { kind: 'boolean', value: false };
-    return null;
-  }
-
-  // 字符串："hello" 或 string("hello") / string(hello)
+  // 字符串："hello"
   if ((raw.startsWith('"') && raw.endsWith('"') && raw.length >= 2) ||
       (raw.startsWith("'") && raw.endsWith("'") && raw.length >= 2)) {
     return { kind: 'string', value: raw.slice(1, -1).replace(/\\(["'\\])/g, '$1') };
   }
-  if ((m = raw.match(/^string\s*\((.*)\)$/is))) {
-    let val = m[1].trim();
-    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-      val = val.slice(1, -1);
-    }
-    return { kind: 'string', value: val };
-  }
 
-  // 数字：double:3.14 / double(42) / 裸数字 -42, 3.14
+  // 数字：double:3.14 / 裸数字 -42, 3.14
   if (raw.startsWith('double:')) {
     const v = parseFloat(raw.slice(7));
-    return Number.isNaN(v) ? null : { kind: 'double', value: v };
-  }
-  if ((m = raw.match(/^double\s*\((.*)\)$/i))) {
-    const v = parseFloat(m[1].trim());
     return Number.isNaN(v) ? null : { kind: 'double', value: v };
   }
   if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(raw)) {
@@ -459,48 +475,22 @@ export function parseIotaExpression(rawInput, index = null) {
     return Number.isNaN(v) ? null : { kind: 'double', value: v };
   }
 
-  // 向量：vec:{x,y,z} / vec3(x,y,z) / (x, y, z)
-  if ((m = raw.match(/^(?:vec:\{([^}]+)\}|vec3\s*\(([^)]+)\)|\(([^,()]+,[^,()]+,[^,()]+)\))$/i))) {
-    const inner = m[1] ?? m[2] ?? m[3];
-    const parts = inner.split(',').map((s) => parseFloat(s.trim()));
+  // 向量：vec:{x,y,z}（HexParse 推荐 vec_x_y_z）
+  const mVec = raw.match(/^vec:\{([^}]+)\}$/i);
+  if (mVec) {
+    const parts = mVec[1].split(',').map((s) => parseFloat(s.trim()));
     if (parts.length === 3 && parts.every((n) => !Number.isNaN(n))) {
       return { kind: 'vec3', x: parts[0], y: parts[1], z: parts[2] };
     }
     return null;
   }
 
-  // 实体：entity(名称) / entity:名称 / @名称
-  if ((m = raw.match(/^entity\s*\((.*)\)$/is))) {
-    return { kind: 'entity', value: m[1].trim() };
-  }
+  // 实体：entity:名称 / @名称（HexParse 推荐 entity_名称）
   if (raw.startsWith('entity:') && raw.length > 7) {
     return { kind: 'entity', value: raw.slice(7).trim() };
   }
   if (raw.startsWith('@') && raw.length > 1) {
     return { kind: 'entity', value: raw.slice(1).trim() };
-  }
-
-  // 物品 / 物元：item(...) / mote(...)
-  if ((m = raw.match(/^item\s*\((.*)\)$/is))) {
-    return { kind: 'item', value: m[1].trim() };
-  }
-  if ((m = raw.match(/^mote\s*\((.*)\)$/is))) {
-    return { kind: 'mote', value: m[1].trim() };
-  }
-
-  // 矩阵：matrix(...) / mat(...)
-  if ((m = raw.match(/^(?:matrix|mat)\s*\((.*)\)$/is))) {
-    return { kind: 'matrix', value: m[1].trim() };
-  }
-
-  // Iota 类型：type(...) / iota_type(...)
-  if ((m = raw.match(/^(?:iota_type|type)\s*\((.*)\)$/is))) {
-    return { kind: 'iota_type', value: m[1].trim() };
-  }
-
-  // 门径：gate(...)
-  if ((m = raw.match(/^gate\s*\((.*)\)$/is))) {
-    return { kind: 'gate', value: m[1].trim() };
   }
 
   // 图案：pattern{NORTH_EAST,qqaeaae}
@@ -874,8 +864,10 @@ export function renderIotaHtml(iota, sizeOrOpts = 11, inListArg = false, depthAr
     case 'item':
     case 'mote':
       return `<span class="hex-iota-tok hex-iota-item" title="${iota.kind === 'mote' ? '物元 Iota (Mote)' : '物品 Iota (Item)'}">${escapeHtml(iota.value ?? 'item')}</span>`;
-    case 'gate':
-      return `<span class="hex-iota-tok hex-iota-gate" title="门径 Iota (Gate)">Gate(${escapeHtml(iota.value ?? '')})</span>`;
+    case 'gate': {
+      const gv = iota.value ? `Gate(${escapeHtml(iota.value)})` : 'Gate';
+      return `<span class="hex-iota-tok hex-iota-gate" title="门径 Iota (Gate)">${gv}</span>`;
+    }
     case 'comment':
       return `<span class="hex-iota-tok hex-iota-comment hex-iota-null" title="HexParse 注释">//${escapeHtml(iota.value ?? '')}</span>`;
     case 'list': {
