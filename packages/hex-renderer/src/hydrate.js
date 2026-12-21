@@ -243,7 +243,8 @@ function getGlyphMeta(el, index) {
   let desc = '';
 
   if (index) {
-    const rec = (reg && index.resolvePattern(reg)) || index.byCanonicalKey(sd, angles);
+    const rec = (reg && index.resolvePattern(reg))
+      || (typeof index.bySignature === 'function' ? index.bySignature(angles) : null);
     if (rec) {
       reg = reg || rec.reg;
       nameZh = nameZh || rec.nameZh;
@@ -733,9 +734,8 @@ export function hydrateHexContent(root = document.body, opts = {}) {
       // 补齐已渲染字形的 data-reg 等元信息，无需重绘 SVG
       root.querySelectorAll('.hex-glyph').forEach((el) => {
         if (!isOwned(el) || el.dataset.reg) return;
-        const sd = Number(el.dataset.startDir ?? 0);
         const angles = anglesFromSignature(el.dataset.angles || '') ?? [];
-        const rec = idx.byCanonicalKey(sd, angles);
+        const rec = typeof idx.bySignature === 'function' ? idx.bySignature(angles) : null;
         if (rec) {
           el.dataset.reg = rec.reg;
           if (!el.dataset.nameZh && rec.nameZh) el.dataset.nameZh = rec.nameZh;
@@ -743,6 +743,9 @@ export function hydrateHexContent(root = document.body, opts = {}) {
           if (!el.dataset.args && rec.args) el.dataset.args = rec.args;
           if (!el.dataset.mod && rec.mod) el.dataset.mod = rec.mod;
           if (!el.dataset.bookUrl && rec.bookUrl) el.dataset.bookUrl = rec.bookUrl;
+          if (rec.greatSpell && !el.dataset.great) el.dataset.great = '1';
+          const label = el.dataset.nameZh || el.dataset.nameEn;
+          if (label) el.setAttribute('aria-label', label);
         }
       });
     });

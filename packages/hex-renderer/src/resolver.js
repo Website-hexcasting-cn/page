@@ -69,26 +69,39 @@ export function createHexIndex(patterns = [], bookEntries = []) {
   const patByReg = new Map();
   const patByShort = new Map();
   const patByName = new Map();
+  const patBySig = new Map();
   const patByCanon = new Map();
   const normalizedPatterns = [];
+
+  // 优先级：原版 hexcasting > 非卓越法术 > 含中文译名
+  const patternPriority = (rec) => {
+    const isCore = rec.mod === 'hexcasting' || rec.ns === 'hexcasting';
+    return (isCore ? 4 : 0) + (!rec.greatSpell ? 2 : 0) + (rec.nameZh ? 1 : 0);
+  };
+  const setPreferred = (map, key, rec) => {
+    if (!key) return;
+    const prev = map.get(key);
+    if (!prev || patternPriority(rec) > patternPriority(prev)) {
+      map.set(key, rec);
+    }
+  };
 
   for (const raw of patterns || []) {
     const rec = normalizePatternRecord(raw);
     normalizedPatterns.push(rec);
     patByReg.set(rec.reg.toLowerCase(), rec);
-    if (!patByShort.has(rec.id.toLowerCase())) {
-      patByShort.set(rec.id.toLowerCase(), rec);
-    }
+    setPreferred(patByShort, rec.id.toLowerCase(), rec);
     if (rec.nameZh) {
-      const k = rec.nameZh.trim().toLowerCase();
-      if (!patByName.has(k)) patByName.set(k, rec);
+      setPreferred(patByName, rec.nameZh.trim().toLowerCase(), rec);
     }
     if (rec.nameEn) {
-      const k = rec.nameEn.trim().toLowerCase();
-      if (!patByName.has(k)) patByName.set(k, rec);
+      setPreferred(patByName, rec.nameEn.trim().toLowerCase(), rec);
     }
-    if (rec.canonicalKey && !patByCanon.has(rec.canonicalKey)) {
-      patByCanon.set(rec.canonicalKey, rec);
+    if (rec.sig) {
+      setPreferred(patBySig, rec.sig, rec);
+    }
+    if (rec.canonicalKey) {
+      setPreferred(patByCanon, rec.canonicalKey, rec);
     }
   }
 
@@ -128,6 +141,13 @@ export function createHexIndex(patterns = [], bookEntries = []) {
     }
   }
 
+  function bySignature(anglesOrSig) {
+    const sig = typeof anglesOrSig === 'string'
+      ? anglesOrSig.trim().toLowerCase()
+      : signatureChars(anglesOrSig);
+    return sig ? (patBySig.get(sig) ?? null) : null;
+  }
+
   function byCanonicalKey(startDir, angles) {
     const k = canonicalKey(startDir, angles);
     return k ? (patByCanon.get(k) ?? null) : null;
@@ -136,7 +156,7 @@ export function createHexIndex(patterns = [], bookEntries = []) {
   function makeRawPattern(startDir, angles) {
     const sd = ((startDir % 6) + 6) % 6;
     const normAngles = (angles || []).map((a) => ((a % 6) + 6) % 6);
-    const matched = byCanonicalKey(sd, normAngles);
+    const matched = bySignature(normAngles);
     if (matched) {
       return { ...matched, startDir: sd, angles: normAngles, sig: signatureChars(normAngles) };
     }
@@ -254,6 +274,7 @@ export function createHexIndex(patterns = [], bookEntries = []) {
   return {
     patterns: normalizedPatterns,
     bookEntries: normalizedBooks,
+    bySignature,
     byCanonicalKey,
     resolvePattern,
     resolveBookEntry,
