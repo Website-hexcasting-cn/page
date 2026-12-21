@@ -1,7 +1,7 @@
 // @hexcasting-cn/hex-editor — 零后端纯前端教程编辑器主组件
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { marked } from 'marked';
-import { EditorState, Compartment } from '@codemirror/state';
+import { EditorState, Compartment, Transaction } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers, highlightActiveLine, drawSelection, placeholder } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { markdown } from '@codemirror/lang-markdown';
@@ -110,7 +110,24 @@ export function HexEditor({
   const previewRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const suppressCmRef = useRef(false);
+  const dirtyRef = useRef(false);
+  const draftBodyRef = useRef(draft.body);
   indexRef.current = hexIndex;
+  draftBodyRef.current = draft.body;
+
+  // 切换草稿、恢复本地草稿或导入文件时同步到 CodeMirror（不写入撤销历史，避免 Ctrl+Z 回退到示例模板或上一篇草稿）
+  const syncDocToCm = useCallback((nextBody: string) => {
+    const view = viewRef.current;
+    if (!view) return;
+    const cur = view.state.doc.toString();
+    if (cur === nextBody) return;
+    suppressCmRef.current = true;
+    view.dispatch({
+      changes: { from: 0, to: cur.length, insert: nextBody },
+      annotations: Transaction.addToHistory.of(false),
+    });
+    suppressCmRef.current = false;
+  }, []);
 
   // 1. 加载图案/手册索引
   useEffect(() => {
@@ -129,27 +146,35 @@ export function HexEditor({
     listDrafts().then(async (list) => {
       if (!alive) return;
       if (list.length > 0) {
+        dirtyRef.current = false;
         setDrafts(list);
         setActiveId(list[0].id);
         setDraft(list[0]);
+        syncDocToCm(list[0].body);
         setSaveLabel('已从本地恢复');
       } else {
         await saveDraft(STARTER_DRAFT);
         if (!alive) return;
+        dirtyRef.current = false;
         setDrafts([STARTER_DRAFT]);
         setActiveId(STARTER_DRAFT.id);
         setDraft(STARTER_DRAFT);
+        syncDocToCm(STARTER_DRAFT.body);
       }
     });
     return () => {
       alive = false;
     };
-  }, []);
+  }, [syncDocToCm]);
 
-  // 3. 自动保存（防抖 450ms）
+  // 3. 自动保存（防抖 450ms，仅在用户实际编辑/新建/导入后触发）
   useEffect(() => {
+    if (!dirtyRef.current) return;
+    let cancelled = false;
     const t = setTimeout(() => {
       saveDraft(draft).then(() => {
+        if (cancelled) return;
+        dirtyRef.current = false;
         const hm = new Date().toTimeString().slice(0, 5);
         setSaveLabel(`已保存 ${hm}`);
         setDrafts((prev) => {
@@ -158,7 +183,10 @@ export function HexEditor({
         });
       });
     }, 450);
-    return () => clearTimeout(t);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
   }, [draft]);
 
   // 4. 初始化 CodeMirror 6
@@ -167,7 +195,7 @@ export function HexEditor({
     if (!host) return;
     const isDark = document.documentElement.classList.contains('dark');
     const state = EditorState.create({
-      doc: draft.body,
+      doc: draftBodyRef.current,
       extensions: [
         lineNumbers(),
         highlightActiveLine(),
@@ -184,6 +212,7 @@ export function HexEditor({
         EditorView.updateListener.of((update) => {
           if (update.docChanged && !suppressCmRef.current) {
             const val = update.state.doc.toString();
+            dirtyRef.current = true;
             setDraft((prev) => ({ ...prev, body: val }));
           }
         }),
@@ -207,20 +236,10 @@ export function HexEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 切换草稿或导入文件时同步到 CodeMirror
-  const syncDocToCm = useCallback((nextBody: string) => {
-    const view = viewRef.current;
-    if (!view) return;
-    const cur = view.state.doc.toString();
-    if (cur === nextBody) return;
-    suppressCmRef.current = true;
-    view.dispatch({ changes: { from: 0, to: cur.length, insert: nextBody } });
-    suppressCmRef.current = false;
-  }, []);
-
   const insertSnippet = useCallback((snippet: string) => {
     const view = viewRef.current;
     if (!view) {
+      dirtyRef.current = true;
       setDraft((prev) => ({ ...prev, body: prev.body + snippet }));
       return;
     }
@@ -248,9 +267,23 @@ export function HexEditor({
     return hydrateHexContent(el, { index: hexIndex, patternUrlBase });
   }, [previewHtml, hexIndex, patternUrlBase, mode]);
 
+  const updateDraftField = <K extends keyof TutorialDraft>(key: K, value: TutorialDraft[K]) => {
+    dirtyRef.current = true;
+    setDraft((prev) => ({ ...prev, [key]: value }));
+  };
+
+  const flushDirtyDraft = () => {
+    if (!dirtyRef.current) return;
+    const snapshot: TutorialDraft = { ...draft, updatedAt: new Date().toISOString() };
+    void saveDraft(snapshot);
+    setDrafts((prev) => [snapshot, ...prev.filter((d) => d.id !== snapshot.id)]);
+  };
+
   const handleSelectDraft = (id: string) => {
     const target = drafts.find((d) => d.id === id);
     if (!target) return;
+    flushDirtyDraft();
+    dirtyRef.current = false;
     setActiveId(target.id);
     setDraft(target);
     setFileHandle(null);
@@ -258,7 +291,9 @@ export function HexEditor({
   };
 
   const handleNewDraft = () => {
+    flushDirtyDraft();
     const created = createEmptyDraft(`未命名教程 ${drafts.length + 1}`);
+    dirtyRef.current = true;
     setDrafts((prev) => [created, ...prev]);
     setActiveId(created.id);
     setDraft(created);
@@ -271,6 +306,7 @@ export function HexEditor({
     if (drafts.length <= 1) return;
     await deleteDraft(draft.id);
     const rest = drafts.filter((d) => d.id !== draft.id);
+    dirtyRef.current = false;
     setDrafts(rest);
     setActiveId(rest[0].id);
     setDraft(rest[0]);
@@ -279,6 +315,7 @@ export function HexEditor({
   };
 
   const importMarkdownText = (text: string, filename = '') => {
+    flushDirtyDraft();
     const parsed = parseFrontmatterMarkdown(text, filename);
     const imported: TutorialDraft = {
       id: `import-${Date.now().toString(36)}`,
@@ -290,6 +327,7 @@ export function HexEditor({
       body: parsed.body ?? text,
       updatedAt: new Date().toISOString(),
     };
+    dirtyRef.current = true;
     setDrafts((prev) => [imported, ...prev]);
     setActiveId(imported.id);
     setDraft(imported);
@@ -463,23 +501,23 @@ export function HexEditor({
           <div className="hex-ed-fm-grid">
             <div className="hex-ed-field">
               <label htmlFor="fm-title">标题 (title)</label>
-              <input id="fm-title" className="hex-ed-input" value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} />
+              <input id="fm-title" className="hex-ed-input" value={draft.title} onChange={(e) => updateDraftField('title', e.target.value)} />
             </div>
             <div className="hex-ed-field">
               <label htmlFor="fm-author">作者 (author)</label>
-              <input id="fm-author" className="hex-ed-input" value={draft.author} onChange={(e) => setDraft({ ...draft, author: e.target.value })} />
+              <input id="fm-author" className="hex-ed-input" value={draft.author} onChange={(e) => updateDraftField('author', e.target.value)} />
             </div>
             <div className="hex-ed-field">
               <label htmlFor="fm-date">日期 (date)</label>
-              <input id="fm-date" type="date" className="hex-ed-input" value={draft.date} onChange={(e) => setDraft({ ...draft, date: e.target.value })} />
+              <input id="fm-date" type="date" className="hex-ed-input" value={draft.date} onChange={(e) => updateDraftField('date', e.target.value)} />
             </div>
             <div className="hex-ed-field">
               <label htmlFor="fm-slug">文件名标识 (slug)</label>
-              <input id="fm-slug" className="hex-ed-input" value={draft.slug} onChange={(e) => setDraft({ ...draft, slug: e.target.value })} />
+              <input id="fm-slug" className="hex-ed-input" value={draft.slug} onChange={(e) => updateDraftField('slug', e.target.value)} />
             </div>
             <div className="hex-ed-field" style={{ gridColumn: '1 / -1' }}>
               <label htmlFor="fm-desc">摘要 (description)</label>
-              <input id="fm-desc" className="hex-ed-input" value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} />
+              <input id="fm-desc" className="hex-ed-input" value={draft.description} onChange={(e) => updateDraftField('description', e.target.value)} />
             </div>
           </div>
         </div>
