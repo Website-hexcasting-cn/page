@@ -1,5 +1,5 @@
 {
-  "name": "",
+  "name": "hexcasting.cn",
   "type": "module",
   "version": "0.0.1",
   "engines": {
@@ -12,6 +12,9 @@
     "astro": "astro"
   },
   "dependencies": {
-    "astro": "^7.2.0"
+    "astro": "^7.5.3"
+  },
+  "devDependencies": {
+    "typescript": "^7.1.2"
   }
 }

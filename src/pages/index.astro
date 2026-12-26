@@ -18,6 +18,9 @@ const quickLinksStr = quickLinks.map(link => `
         </cover>
         <content>
             <quickLinks set:html={quickLinksStr} />
+            <postList>
+
+            </postList>
         </content>
     </main>
 </BaseLayout>
@@ -67,16 +70,22 @@ const quickLinksStr = quickLinks.map(link => `
         }
     }
     content {
-        display: grid;
-        grid-template-rows: 80px 1fr;
-    }
-    @media screen and (max-width: 768px) {
-        content {
-            grid-template-rows: 80px auto;
-        }
+        display: flex;
     }
     quickLinks {
-        background-color: aliceblue;
+        display: none;
+    }
+    postList {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        grid-template-rows: repeat(3, 1fr);
+        gap: 16px;
+    }
+    @media screen and (max-width: 768px) {
+        postList {
+            grid-template-columns: repeat(1, 1fr);
+            grid-template-rows: repeat(6, 1fr);
+        }
     }
 </style>
 
