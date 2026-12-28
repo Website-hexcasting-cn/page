@@ -106,7 +106,275 @@ export function parseNbt(bytes) {
   return readTag(10);
 }
 
-const BRACE_PREFIX_RE = /^(?:pattern|vec:)$/i;
+const BRACE_PREFIX_RE = /^(?:pattern|vec:|styled|custom)$/i;
+
+const NAMED_IOTA_COLORS = {
+  // Minecraft 16 Formatting colors
+  black: '#000000',
+  dark_blue: '#0000aa',
+  dark_green: '#00aa00',
+  dark_aqua: '#00aaaa',
+  dark_red: '#aa0000',
+  dark_purple: '#aa00aa',
+  gold: '#ffaa00',
+  gray: '#aaaaaa',
+  grey: '#aaaaaa',
+  dark_gray: '#555555',
+  dark_grey: '#555555',
+  blue: '#5555ff',
+  green: '#55ff55',
+  aqua: '#55ffff',
+  cyan: '#55ffff',
+  red: '#ff5555',
+  light_purple: '#ff55ff',
+  purple: '#b784f7',
+  magenta: '#ff55ff',
+  yellow: '#ffff55',
+  white: '#ffffff',
+  // Web / Tailwind semantic colors
+  pink: '#f472b6',
+  orange: '#fb923c',
+  lime: '#84cc16',
+  teal: '#14b8a6',
+  indigo: '#818cf8',
+  violet: '#a78bfa',
+  sky: '#38bdf8',
+  amber: '#fbbf24',
+  rose: '#fb7185',
+  emerald: '#34d399',
+  // 中文常用颜色别名
+  '黑': '#000000',
+  '黑色': '#000000',
+  '暗蓝': '#0000aa',
+  '深蓝': '#0000aa',
+  '暗绿': '#00aa00',
+  '深绿': '#00aa00',
+  '暗青': '#00aaaa',
+  '深青': '#00aaaa',
+  '暗红': '#aa0000',
+  '深红': '#aa0000',
+  '暗紫': '#aa00aa',
+  '深紫': '#aa00aa',
+  '金': '#ffaa00',
+  '金色': '#ffaa00',
+  '灰': '#aaaaaa',
+  '灰色': '#aaaaaa',
+  '深灰': '#555555',
+  '蓝': '#5555ff',
+  '蓝色': '#5555ff',
+  '绿': '#55ff55',
+  '绿色': '#55ff55',
+  '青': '#55ffff',
+  '青色': '#55ffff',
+  '红': '#ff5555',
+  '红色': '#ff5555',
+  '紫': '#b784f7',
+  '紫色': '#b784f7',
+  '粉': '#f472b6',
+  '粉色': '#f472b6',
+  '梅红': '#f472b6',
+  '品红': '#ff55ff',
+  '橙': '#fb923c',
+  '橙色': '#fb923c',
+  '黄': '#ffff55',
+  '黄色': '#ffff55',
+  '白': '#ffffff',
+  '白色': '#ffffff',
+};
+
+const FONT_PRESETS = {
+  mono: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+  sans: "system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', sans-serif",
+  serif: "Georgia, 'Noto Serif SC', 'Songti SC', 'SimSun', serif",
+  kai: "'Kaiti SC', 'STKaiti', 'KaiTi', 'Noto Serif SC', Georgia, serif",
+  cursive: "'Comic Sans MS', 'Kaiti SC', cursive",
+  minecraft: "'Minecraft', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+};
+
+const FONT_PRESET_ALIASES = {
+  mono: 'mono',
+  monospace: 'mono',
+  '等宽': 'mono',
+  sans: 'sans',
+  'sans-serif': 'sans',
+  sans_serif: 'sans',
+  '无衬线': 'sans',
+  '黑体': 'sans',
+  serif: 'serif',
+  '衬线': 'serif',
+  '宋体': 'serif',
+  kai: 'kai',
+  kaiti: 'kai',
+  '楷体': 'kai',
+  cursive: 'cursive',
+  hand: 'cursive',
+  '手写': 'cursive',
+  minecraft: 'minecraft',
+  pixel: 'minecraft',
+  '像素': 'minecraft',
+};
+
+function resolveIotaColor(raw) {
+  const s = String(raw ?? '').trim();
+  if (!s) return null;
+  if (/^#[0-9a-f]{3}$/i.test(s)) {
+    return `#${s[1]}${s[1]}${s[2]}${s[2]}${s[3]}${s[3]}`.toLowerCase();
+  }
+  if (/^#[0-9a-f]{6}$/i.test(s)) {
+    return s.toLowerCase();
+  }
+  const key = s.toLowerCase().replace(/[\s-]+/g, '_');
+  if (Object.prototype.hasOwnProperty.call(NAMED_IOTA_COLORS, key)) {
+    return NAMED_IOTA_COLORS[key];
+  }
+  if (Object.prototype.hasOwnProperty.call(NAMED_IOTA_COLORS, s.toLowerCase())) {
+    return NAMED_IOTA_COLORS[s.toLowerCase()];
+  }
+  return null;
+}
+
+function sanitizeFontSpec(raw) {
+  const s = String(raw ?? '').trim();
+  if (!s) return null;
+  const preset = FONT_PRESET_ALIASES[s.toLowerCase()];
+  if (preset) return preset;
+  if (/^[a-zA-Z0-9\u4e00-\u9fff _-]{1,48}$/.test(s)) {
+    return s;
+  }
+  return null;
+}
+
+function splitStyledArgs(inner) {
+  const out = [];
+  let cur = '';
+  let inQuote = null;
+  let esc = false;
+  for (let i = 0; i < inner.length; i++) {
+    const c = inner[i];
+    if (inQuote) {
+      cur += c;
+      if (esc) esc = false;
+      else if (c === '\\') esc = true;
+      else if (c === inQuote) inQuote = null;
+      continue;
+    }
+    if (c === '"' || c === "'") {
+      inQuote = c;
+      cur += c;
+      continue;
+    }
+    if (c === ',' || c === '，') {
+      out.push(cur.trim());
+      cur = '';
+      continue;
+    }
+    cur += c;
+  }
+  out.push(cur.trim());
+  return out.filter(Boolean);
+}
+
+function unquoteStyledArg(s) {
+  const t = String(s ?? '').trim();
+  if (t.length >= 2 && ((t.startsWith('"') && t.endsWith('"')) || (t.startsWith("'") && t.endsWith("'")))) {
+    return t.slice(1, -1).replace(/\\(["'\\])/g, '$1');
+  }
+  return t;
+}
+
+function isQuotedArg(s) {
+  const t = String(s ?? '').trim();
+  return t.length >= 2 && ((t.startsWith('"') && t.endsWith('"')) || (t.startsWith("'") && t.endsWith("'")));
+}
+
+function applyStyleFlag(state, token) {
+  const k = token.toLowerCase();
+  if (k === 'bold' || k === 'b' || k === '粗体') { state.bold = true; return true; }
+  if (k === 'italic' || k === 'i' || k === '斜体') { state.italic = true; return true; }
+  if (k === 'underline' || k === 'u' || k === '下划线') { state.underline = true; return true; }
+  if (k === 'strike' || k === 'strikethrough' || k === 's' || k === '删除线') { state.strike = true; return true; }
+  if (k === 'obf' || k === 'obfuscated' || k === 'glitch' || k === '乱码') { state.obfuscated = true; return true; }
+  return false;
+}
+
+function applyFontOrStyleTokens(state, rawVal, wasQuoted = false) {
+  const val = String(rawVal ?? '').trim();
+  if (!val) return;
+  const tokens = val.split(/[\s+|]+/).filter(Boolean);
+  if (wasQuoted && tokens.length === 1 && !applyStyleFlag({ ...state }, tokens[0])) {
+    const f = sanitizeFontSpec(val);
+    if (f) state.font = f;
+    return;
+  }
+  const nonFlags = [];
+  for (const tok of tokens) {
+    if (!applyStyleFlag(state, tok)) {
+      nonFlags.push(tok);
+    }
+  }
+  if (nonFlags.length > 0) {
+    const joined = nonFlags.join(' ');
+    const f = sanitizeFontSpec(joined);
+    if (f) state.font = f;
+  }
+}
+
+export function parseStyledIota(inner) {
+  const parts = splitStyledArgs(inner);
+  if (!parts.length) return null;
+
+  const state = {
+    kind: 'styled',
+    value: '',
+    color: null,
+    font: null,
+    bold: false,
+    italic: false,
+    underline: false,
+    strike: false,
+    obfuscated: false,
+  };
+  let textSet = false;
+  let posIdx = 0;
+
+  for (const rawPart of parts) {
+    const quoted = isQuotedArg(rawPart);
+    const kv = !quoted ? rawPart.match(/^(text|t|color|c|font|f|style)\s*[:=]\s*([\s\S]+)$/i) : null;
+    if (kv) {
+      const key = kv[1].toLowerCase();
+      const val = unquoteStyledArg(kv[2]);
+      if (key === 'text' || key === 't') {
+        state.value = val;
+        textSet = true;
+      } else if (key === 'color' || key === 'c') {
+        const col = resolveIotaColor(val);
+        if (col) state.color = col;
+      } else if (key === 'font' || key === 'f') {
+        const f = sanitizeFontSpec(val);
+        if (f) state.font = f;
+      } else if (key === 'style') {
+        applyFontOrStyleTokens(state, val, isQuotedArg(kv[2]));
+      }
+      continue;
+    }
+
+    const val = unquoteStyledArg(rawPart);
+    if (posIdx === 0 && !textSet) {
+      state.value = val;
+      textSet = true;
+    } else if (posIdx === 1 && !state.color) {
+      const col = resolveIotaColor(val);
+      if (col) state.color = col;
+      else applyFontOrStyleTokens(state, val, quoted);
+    } else {
+      applyFontOrStyleTokens(state, val, quoted);
+    }
+    posIdx++;
+  }
+
+  if (!state.value) return null;
+  return state;
+}
 
 function findMatchingBrace(s, start) {
   let depth = 0;
@@ -408,6 +676,16 @@ export function parseIotaExpression(rawInput, index = null) {
     }
     return null;
   }
+  const mStyled = raw.match(/^(?:styled|custom)\{([\s\S]*)\}$/i);
+  if (mStyled) {
+    return parseStyledIota(mStyled[1]);
+  }
+  const mPropColon = raw.match(/^(?:prop|property)(\/ro)?:(.+)$/i);
+  if (mPropColon) {
+    const val = mPropColon[2].trim();
+    if (val) return { kind: 'property', value: val, readonly: Boolean(mPropColon[1]) };
+    return null;
+  }
 
   // 裸数字 -42, 3.14
   if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(raw)) {
@@ -509,6 +787,16 @@ export function parseIotaExpression(rawInput, index = null) {
   }
   if (/^gate_/i.test(raw) && raw.length > 5) {
     return { kind: 'gate', value: raw.slice(5).replace(/_/g, ', ') };
+  }
+
+  // Hexcellular 质性 Iota：roprop_<名> / prop_<名> / prop/ro_<名> / property_<名> / property/ro_<名>
+  // 放在 index.resolvePattern 之后，确保 hexic:prop_fi 等已注册图案优先命中
+  if (/^roprop_/i.test(raw) && raw.length > 7) {
+    return { kind: 'property', value: raw.slice(7), readonly: true };
+  }
+  const mHpProp = raw.match(/^(?:prop|property)(\/ro)?_(.+)$/i);
+  if (mHpProp) {
+    return { kind: 'property', value: mHpProp[2], readonly: Boolean(mHpProp[1]) };
   }
 
   // HexParse 物元与物品：mote_<...> / item_<...>
@@ -620,6 +908,12 @@ export function extractIota(nbt) {
     }
     case 'hexcasting:continuation':
       return { kind: 'continuation', label: 'Jump' };
+    case 'hexcellular:property': {
+      const name = typeof data === 'string' ? data : (data['name'] ?? '');
+      const roRaw = data && typeof data === 'object' ? data['readonly'] : false;
+      const readonly = roRaw === true || roRaw === 1 || roRaw === '1b' || roRaw === 'true';
+      return { kind: 'property', value: String(name || 'property'), readonly };
+    }
     case 'moreiotas:string': {
       const s = typeof data === 'string' ? data : (data['string'] ?? data['value'] ?? '');
       return { kind: 'string', value: String(s) };
@@ -864,6 +1158,26 @@ export function renderIotaHtml(iota, sizeOrOpts = 11, inListArg = false, depthAr
     case 'gate': {
       const gv = iota.value ? `Gate(${escapeHtml(iota.value)})` : 'Gate';
       return `<span class="hex-iota-tok hex-iota-gate" title="门径 Iota (Gate)">${gv}</span>`;
+    }
+    case 'property': {
+      const ro = Boolean(iota.readonly);
+      return `<span class="hex-iota-tok hex-iota-property${ro ? ' is-readonly' : ''}" title="${ro ? '只读质性 Iota (Readonly Property)' : '质性 Iota (Property)'}">${escapeHtml(iota.value ?? 'property')}</span>`;
+    }
+    case 'styled': {
+      const styles = [];
+      if (iota.color) styles.push(`color:${iota.color}`);
+      if (iota.font) {
+        const fontCss = FONT_PRESETS[iota.font] || `'${iota.font}', ui-monospace, monospace`;
+        styles.push(`font-family:${fontCss}`);
+      }
+      if (iota.bold) styles.push('font-weight:700');
+      if (iota.italic) styles.push('font-style:italic');
+      const decos = [];
+      if (iota.underline) decos.push('underline');
+      if (iota.strike) decos.push('line-through');
+      if (decos.length) styles.push(`text-decoration:${decos.join(' ')}`);
+      const styleAttr = styles.length ? ` style="${escapeAttr(styles.join(';'))}"` : '';
+      return `<span class="hex-iota-tok hex-iota-styled${iota.obfuscated ? ' hex-iota-obf' : ''}"${styleAttr} title="自定义样式 Iota">${escapeHtml(iota.value ?? '')}</span>`;
     }
     case 'comment':
       return `<span class="hex-iota-tok hex-iota-comment hex-iota-null" title="HexParse 注释">//${escapeHtml(iota.value ?? '')}</span>`;

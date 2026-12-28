@@ -1,7 +1,8 @@
 // @hexcasting-cn/hex-renderer — 行内图案/手册引用与代码块（hex / hexstack / hextrace）HTML 生成
 import { escapeHtml, escapeAttr, safeHref } from './escape.js';
-import { DIR_NAMES, signatureChars } from './patternKeys.js';
+import { DIR_NAMES, dirIndexFromName, signatureChars } from './patternKeys.js';
 import { renderPatternGlyphSvg } from './patternRender.js';
+import { encodeNumberLiteral, decodeNumberLiteral, decodeBookkeeperMask } from './specialHandlers.js';
 import { parseIotaExpression, parseIotaString, renderIotaHtml } from './iota.js';
 
 /** 渲染纯字形图案标签（无黑底、无圆角矩形外框、无行内名称） */
@@ -76,6 +77,8 @@ export function renderInlineIotaHtml(rawExpr, index = null, opts = {}) {
 function splitInlineComment(line) {
   let inQuote = null;
   let esc = false;
+  let braceDepth = 0;
+  let bracketDepth = 0;
   for (let i = 0; i < line.length; i++) {
     const c = line[i];
     if (inQuote) {
@@ -85,27 +88,358 @@ function splitInlineComment(line) {
       continue;
     }
     if (c === '"' || c === "'") { inQuote = c; continue; }
-    if (c === '/' && line[i + 1] === '/') {
-      return { body: line.slice(0, i).trim(), comment: line.slice(i + 2).trim() };
-    }
-    if (c === '#' && (i === 0 || /\s/.test(line[i - 1]))) {
-      return { body: line.slice(0, i).trim(), comment: line.slice(i + 1).trim() };
+    if (c === '{') { braceDepth++; continue; }
+    if (c === '}') { if (braceDepth > 0) braceDepth--; continue; }
+    if (c === '[') { bracketDepth++; continue; }
+    if (c === ']') { if (bracketDepth > 0) bracketDepth--; continue; }
+    if (braceDepth === 0 && bracketDepth === 0) {
+      if (c === '/' && line[i + 1] === '/') {
+        return { body: line.slice(0, i).trim(), comment: line.slice(i + 2).trim() };
+      }
+      if (c === '#' && (i === 0 || /\s/.test(line[i - 1]))) {
+        return { body: line.slice(0, i).trim(), comment: line.slice(i + 1).trim() };
+      }
     }
   }
   return { body: line.trim(), comment: '' };
 }
 
-function hexParseTokenOf(token) {
-  if (token.type === 'open') return '{';
-  if (token.type === 'close') return '}';
-  if (token.type === 'escape') return '\\';
-  const r = token.resolved;
-  if (!r) return token.raw;
-  if (r.special) return r.nameEn || r.special;
-  return r.nameEn || r.nameZh || r.reg || `<${DIR_NAMES[r.startDir]},${r.sig}>`;
+const SPELL_DELIM_WORDS = new Set([
+  '{', '}', '(', ')', '\\',
+  'introspection', 'retrospection', 'consideration',
+  '内省', '反思', '考察', '考量',
+]);
+
+const IOTA_UNAMBIGUOUS_RE = /^(?:true|false|null|garbage|乱码|jump|continuation|跳转|self|myself)$/i;
+const BARE_NUM_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+
+function isExplicitDirSig(text) {
+  const m = String(text ?? '').trim().match(/^([A-Za-z_]+)\s*[,\s]\s*([wasdqe]*)$/i);
+  return Boolean(m && dirIndexFromName(m[1]) >= 0);
 }
 
-/** 解析 ```hex / ```hexpattern 围栏代码块内容 */
+function findBalancedSpan(s, start, openCh, closeCh) {
+  let depth = 0;
+  let inQuote = null;
+  let esc = false;
+  for (let i = start; i < s.length; i++) {
+    const c = s[i];
+    if (inQuote) {
+      if (esc) esc = false;
+      else if (c === '\\') esc = true;
+      else if (c === inQuote) inQuote = null;
+      continue;
+    }
+    if (c === '"' || (c === "'" && !/[A-Za-z0-9]/.test(s[i - 1] || ''))) {
+      inQuote = c;
+      continue;
+    }
+    if (c === openCh) depth++;
+    else if (c === closeCh) {
+      depth--;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+/**
+ * 将 ```hex 代码块的单行主体拆分为多个图案 / Iota token（支持单行逗号/分号/空格连写及 HexParse `((())splat,rotate)`）。
+ */
+export function tokenizeSpellLine(body, index = null) {
+  const trimmed = String(body ?? '').trim();
+  if (!trimmed) return [];
+  if (SPELL_DELIM_WORDS.has(trimmed.toLowerCase())) return [trimmed];
+  if (index?.resolvePattern?.(trimmed)) return [trimmed];
+
+  const rawChunks = [];
+  let cur = '';
+  let inQuote = null;
+  let esc = false;
+  const flush = () => {
+    const t = cur.trim();
+    if (t) rawChunks.push(t);
+    cur = '';
+  };
+
+  for (let i = 0; i < trimmed.length; i++) {
+    const c = trimmed[i];
+    if (inQuote) {
+      cur += c;
+      if (esc) esc = false;
+      else if (c === '\\') esc = true;
+      else if (c === inQuote) {
+        inQuote = null;
+        flush();
+      }
+      continue;
+    }
+    if (c === '"' || (c === "'" && !/[A-Za-z0-9]/.test(trimmed[i - 1] || ''))) {
+      if (cur && !/^(?:iota:|:?prop(?:\/ro)?:|str_)$/i.test(cur.trim())) {
+        flush();
+      }
+      inQuote = c;
+      cur += c;
+      continue;
+    }
+    if (c === ',' || c === '，' || c === ';' || c === '；') {
+      flush();
+      continue;
+    }
+    if (c === '[') {
+      const prefix = cur.trim();
+      const close = findBalancedSpan(trimmed, i, '[', ']');
+      if (close > i) {
+        if (prefix && !/^(?:iota:|:pat)$/i.test(prefix)) {
+          flush();
+        }
+        cur += trimmed.slice(i, close + 1);
+        flush();
+        i = close;
+        continue;
+      }
+    }
+    if (c === '{') {
+      const prefix = cur.trim();
+      if (/^(?:iota:)?(?:pattern|vec:|styled|custom)$/i.test(prefix)) {
+        const close = findBalancedSpan(trimmed, i, '{', '}');
+        if (close > i) {
+          cur += trimmed.slice(i, close + 1);
+          flush();
+          i = close;
+          continue;
+        }
+      }
+      if (!prefix) {
+        const close = trimmed.indexOf('}', i + 1);
+        if (close > i && isExplicitDirSig(trimmed.slice(i + 1, close).trim())) {
+          cur += trimmed.slice(i, close + 1);
+          flush();
+          i = close;
+          continue;
+        }
+      }
+      flush();
+      rawChunks.push('{');
+      continue;
+    }
+    if (c === '<') {
+      const close = trimmed.indexOf('>', i + 1);
+      if (close > i && isExplicitDirSig(trimmed.slice(i + 1, close).trim())) {
+        flush();
+        rawChunks.push(trimmed.slice(i, close + 1));
+        i = close;
+        continue;
+      }
+    }
+    if (c === '}' || c === '(' || c === ')' || c === '\\') {
+      flush();
+      rawChunks.push(c);
+      continue;
+    }
+    cur += c;
+  }
+  flush();
+
+  const out = [];
+  for (const chunk of rawChunks) {
+    if (
+      SPELL_DELIM_WORDS.has(chunk.toLowerCase())
+      || index?.resolvePattern?.(chunk)
+      || chunk.startsWith('[')
+      || chunk.startsWith('"')
+      || chunk.startsWith("'")
+      || /^iota:/i.test(chunk)
+      || /^(?:styled|custom|vec:|pattern)\{/i.test(chunk)
+    ) {
+      out.push(chunk);
+      continue;
+    }
+    // 兼容无索引时完整 <DIR, sig> / {DIR, sig} 保留整块
+    const bare = chunk.replace(/^[<{]\s*|\s*[>}]$/g, '');
+    if (isExplicitDirSig(bare)) {
+      out.push(chunk);
+      continue;
+    }
+
+    const words = chunk.split(/\s+/).filter(Boolean);
+    let idx = 0;
+    while (idx < words.length) {
+      let matchedPhrase = null;
+      let matchedLen = 1;
+      const maxK = Math.min(4, words.length - idx);
+      for (let k = maxK; k >= 2; k--) {
+        const phrase = words.slice(idx, idx + k).join(' ');
+        if (index?.resolvePattern?.(phrase)) {
+          matchedPhrase = phrase;
+          matchedLen = k;
+          break;
+        }
+        if (k === 2 && dirIndexFromName(words[idx]) >= 0 && /^[wasdqe]+$/i.test(words[idx + 1])) {
+          matchedPhrase = phrase;
+          matchedLen = 2;
+          break;
+        }
+      }
+      if (matchedPhrase) {
+        out.push(matchedPhrase);
+        idx += matchedLen;
+      } else {
+        out.push(words[idx]);
+        idx++;
+      }
+    }
+  }
+  return out;
+}
+
+function enrichRawPattern(pat, index = null) {
+  if (!pat) return null;
+  if (pat.reg) return pat;
+  if (index?.makeRawPattern) {
+    return index.makeRawPattern(pat.startDir ?? 1, pat.angles ?? []);
+  }
+  return {
+    kind: 'pattern',
+    reg: '',
+    startDir: pat.startDir ?? 1,
+    angles: pat.angles ?? [],
+    sig: signatureChars(pat.angles ?? []),
+    greatSpell: Boolean(pat.greatSpell),
+  };
+}
+
+function resolveSpellToken(rawTok, index = null) {
+  if (index?.resolvePattern) {
+    const direct = index.resolvePattern(rawTok);
+    if (direct) return direct;
+  } else {
+    let m;
+    if ((m = rawTok.match(/^(?:num|number)_([+-]?(?:\d+\.?\d*|\.\d+))$/i))
+      || (m = rawTok.match(/^(?:numerical\s+reflection|数值之精思)\s*[:：]\s*([+-]?(?:\d+\.?\d*|\.\d+))$/i))) {
+      const enc = encodeNumberLiteral(parseFloat(m[1]));
+      if (enc) {
+        return {
+          kind: 'pattern',
+          reg: 'hexcasting:number',
+          startDir: enc.startDir,
+          angles: enc.angles,
+          sig: enc.sig,
+          nameZh: '数值之精思',
+          nameEn: `Numerical Reflection: ${m[1]}`,
+          special: `数值之精思: ${m[1]}`,
+          args: '→ num',
+          mod: 'hexcasting',
+          greatSpell: false,
+        };
+      }
+    }
+  }
+  return null;
+}
+
+function fmtHexNum(n) {
+  if (typeof n !== 'number' || Number.isNaN(n)) return String(n);
+  if (Number.isInteger(n)) return String(n);
+  return String(parseFloat(n.toFixed(4)));
+}
+
+function patternToHexParse(pat, rawFallback = '', index = null) {
+  if (!pat) return rawFallback;
+  const r = (!pat.reg && index?.bySignature && Array.isArray(pat.angles))
+    ? (index.bySignature(pat.angles) || pat)
+    : pat;
+  if (r.reg === 'hexcasting:number') {
+    const val = decodeNumberLiteral(r.angles)?.display ?? r.special?.replace(/^.*[:：]\s*/, '').trim();
+    if (val !== undefined && val !== '') return `num_${val}`;
+  }
+  if (r.reg === 'hexcasting:mask') {
+    const mask = decodeBookkeeperMask(r.angles)?.mask ?? r.special?.replace(/^.*[:：]\s*/, '').trim();
+    if (mask) return `mask_${mask}`;
+  }
+  if (r.reg) {
+    if (r.reg.startsWith('hexcasting:')) return r.reg.slice('hexcasting:'.length);
+    if (r.ns === 'hexcasting' || (!r.ns && r.id)) return r.id || r.reg;
+    return r.reg;
+  }
+  const numDecoded = decodeNumberLiteral(r.angles);
+  if (numDecoded) return `num_${numDecoded.display}`;
+  const maskDecoded = decodeBookkeeperMask(r.angles);
+  if (maskDecoded) return `mask_${maskDecoded.mask}`;
+  const sig = r.sig || signatureChars(r.angles || []);
+  if (sig) return `_${sig}`;
+  return rawFallback;
+}
+
+function iotaToHexParse(iota, index = null, rawFallback = '') {
+  if (!iota || typeof iota !== 'object') return rawFallback || 'null';
+  switch (iota.kind) {
+    case 'pattern':
+      return patternToHexParse(iota, rawFallback, index);
+    case 'double':
+      return fmtHexNum(iota.value);
+    case 'boolean':
+      return iota.value ? 'true' : 'false';
+    case 'null':
+      return 'null';
+    case 'garbage':
+      return 'garbage';
+    case 'vec3':
+      return `vec_${fmtHexNum(iota.x)}_${fmtHexNum(iota.y)}_${fmtHexNum(iota.z)}`;
+    case 'string':
+      return JSON.stringify(String(iota.value ?? ''));
+    case 'entity':
+      return iota.value === 'self' ? 'self' : `entity_${iota.value}`;
+    case 'item':
+      return `item_${iota.value}`;
+    case 'mote':
+      return `mote_${iota.value}`;
+    case 'gate':
+      return iota.value ? `gate_${String(iota.value).replace(/,\s*/g, '_')}` : 'gate';
+    case 'iota_type': {
+      const m = String(iota.value || '').match(/^(item|block|entity|iota):(.+)$/i);
+      if (m) {
+        const sub = m[1].toLowerCase();
+        return sub === 'iota' ? `type_${m[2]}` : `type/${sub}_${m[2]}`;
+      }
+      return `type_${iota.value || 'iota'}`;
+    }
+    case 'matrix': {
+      const m = String(iota.value || '').match(/^(\d+)×(\d+)(?::\s*(.+))?$/);
+      if (m) {
+        const vals = m[3] ? '_' + m[3].split(/,\s*/).join('_') : '';
+        return `mat_${m[1]}_${m[2]}${vals}`;
+      }
+      return `mat_${iota.value || ''}`;
+    }
+    case 'continuation': {
+      const m = String(iota.label || '').match(/^Jump\((.+)\)$/i);
+      return m ? `jump_${m[1]}` : 'jump';
+    }
+    case 'property':
+      return iota.readonly ? `prop/ro_${iota.value}` : `prop_${iota.value}`;
+    case 'styled': {
+      const clean = String(rawFallback || '').replace(/^iota:/i, '').trim();
+      return clean || `styled{${JSON.stringify(iota.value ?? '')}}`;
+    }
+    case 'comment':
+      return `comment_${iota.value ?? ''}`;
+    case 'list':
+      return `[${(iota.items || []).map((it) => iotaToHexParse(it, index)).join(', ')}]`;
+    default:
+      return String(rawFallback || '').replace(/^iota:/i, '').trim() || String(iota.label || 'null');
+  }
+}
+
+function hexParseTokenOf(token, index = null) {
+  if (token.type === 'open') return '(';
+  if (token.type === 'close') return ')';
+  if (token.type === 'escape') return '\\';
+  if (token.type === 'iota') return iotaToHexParse(token.iota, index, token.raw);
+  return patternToHexParse(token.resolved, token.raw, index);
+}
+
+/** 解析 ```hex / ```hexpattern 围栏代码块内容（支持单行连写与混合 Iota 字面量） */
 export function parseSpellBlock(code, index = null) {
   const lines = String(code ?? '').replace(/\r\n/g, '\n').split('\n');
   const tokens = [];
@@ -117,25 +451,82 @@ export function parseSpellBlock(code, index = null) {
       tokens.push({ type: 'comment', comment, depth });
       continue;
     }
-    if (body === '{' || body === 'Introspection' || body === '内省') {
-      const resolved = index?.resolvePattern('hexcasting:open_paren') ?? null;
-      tokens.push({ type: 'open', raw: body, resolved, comment, depth });
-      depth++;
-      continue;
+    const lineToks = tokenizeSpellLine(body, index);
+    for (let i = 0; i < lineToks.length; i++) {
+      const tok = lineToks[i];
+      const lineComment = i === lineToks.length - 1 ? comment : '';
+      if (tok === '{' || tok === '(' || tok === 'Introspection' || tok === '内省') {
+        const resolved = index?.resolvePattern('hexcasting:open_paren') ?? null;
+        tokens.push({ type: 'open', raw: tok, resolved, comment: lineComment, depth });
+        depth++;
+        continue;
+      }
+      if (tok === '}' || tok === ')' || tok === 'Retrospection' || tok === '反思') {
+        depth = Math.max(0, depth - 1);
+        const resolved = index?.resolvePattern('hexcasting:close_paren') ?? null;
+        tokens.push({ type: 'close', raw: tok, resolved, comment: lineComment, depth });
+        continue;
+      }
+      if (tok === '\\' || tok === 'Consideration' || tok === '考察' || tok === '考量') {
+        const resolved = index?.resolvePattern('hexcasting:escape') ?? null;
+        tokens.push({ type: 'escape', raw: tok, resolved, comment: lineComment, depth });
+        continue;
+      }
+
+      // 1. 显式 iota:... 前缀
+      if (/^iota:/i.test(tok)) {
+        const parsed = parseIotaString('iota:' + tok.slice(5), index);
+        if (parsed.kind === 'pattern') {
+          tokens.push({ type: 'pattern', raw: tok, resolved: enrichRawPattern(parsed, index), comment: lineComment, depth });
+          continue;
+        }
+        if (parsed.kind !== 'error' && parsed.kind !== 'unknown') {
+          tokens.push({ type: 'iota', raw: tok, iota: parsed, comment: lineComment, depth });
+          continue;
+        }
+      }
+
+      // 2. 无歧义非图案 Iota 字面量（数字、列表、字符串、styled{}、vec:{}、prop:、固定常量）
+      const isUnambiguousIota = (
+        BARE_NUM_RE.test(tok)
+        || (tok.startsWith('[') && tok.endsWith(']'))
+        || ((tok.startsWith('"') && tok.endsWith('"') && tok.length >= 2))
+        || ((tok.startsWith("'") && tok.endsWith("'") && tok.length >= 2))
+        || /^(?:styled|custom|vec:)\{/i.test(tok)
+        || /^(?:prop|property)(?:\/ro)?:/i.test(tok)
+        || /^(?:double:|entity:|@)/i.test(tok)
+        || IOTA_UNAMBIGUOUS_RE.test(tok)
+      );
+      if (isUnambiguousIota) {
+        const parsed = parseIotaExpression(tok, index);
+        if (parsed && parsed.kind !== 'pattern' && parsed.kind !== 'error' && parsed.kind !== 'unknown') {
+          tokens.push({ type: 'iota', raw: tok, iota: parsed, comment: lineComment, depth });
+          continue;
+        }
+      }
+
+      // 3. 已注册图案与图案简写（优先于下划线前缀构造器，避免 entity_pos/eye、prop_fi 冲突）
+      const resolved = resolveSpellToken(tok, index);
+      if (resolved) {
+        tokens.push({ type: 'pattern', raw: tok, resolved, comment: lineComment, depth });
+        continue;
+      }
+
+      // 4. 下划线构造器（prop_ / vec_ / entity_ / mask_ / _sig 等）
+      const parsedIota = parseIotaExpression(tok, index);
+      if (parsedIota) {
+        if (parsedIota.kind === 'pattern') {
+          tokens.push({ type: 'pattern', raw: tok, resolved: enrichRawPattern(parsedIota, index), comment: lineComment, depth });
+          continue;
+        }
+        if (parsedIota.kind !== 'error' && parsedIota.kind !== 'unknown') {
+          tokens.push({ type: 'iota', raw: tok, iota: parsedIota, comment: lineComment, depth });
+          continue;
+        }
+      }
+
+      tokens.push({ type: 'pattern', raw: tok, resolved: null, comment: lineComment, depth });
     }
-    if (body === '}' || body === 'Retrospection' || body === '反思') {
-      depth = Math.max(0, depth - 1);
-      const resolved = index?.resolvePattern('hexcasting:close_paren') ?? null;
-      tokens.push({ type: 'close', raw: body, resolved, comment, depth });
-      continue;
-    }
-    if (body === '\\' || body === 'Consideration' || body === '考量') {
-      const resolved = index?.resolvePattern('hexcasting:escape') ?? null;
-      tokens.push({ type: 'escape', raw: body, resolved, comment, depth });
-      continue;
-    }
-    const resolved = index?.resolvePattern(body) ?? null;
-    tokens.push({ type: 'pattern', raw: body, resolved, comment, depth });
   }
   return tokens;
 }
@@ -146,13 +537,21 @@ export function renderSpellBlockHtml(code, index = null, opts = {}) {
   const tokens = parseSpellBlock(code, index);
   const patternTokens = tokens.filter((t) => t.type !== 'comment');
 
-  const hexParseText = patternTokens.map(hexParseTokenOf).join('\n');
+  const hexParseText = tokens.map((t) => {
+    const indent = '  '.repeat(Math.max(0, t.depth || 0));
+    if (t.type === 'comment') return `${indent}// ${t.comment}`;
+    const tok = hexParseTokenOf(t, index);
+    return t.comment ? `${indent}${tok} // ${t.comment}` : `${indent}${tok}`;
+  }).join('\n');
   const sigText = patternTokens
     .filter((t) => t.resolved)
     .map((t) => `<${DIR_NAMES[t.resolved.startDir]},${t.resolved.sig}>`)
     .join('\n');
 
   const flowItems = patternTokens.map((t) => {
+    if (t.type === 'iota') {
+      return `<span class="hex-flow-item hex-flow-iota">${renderIotaHtml(t.iota, { pxPerStep, index })}</span>`;
+    }
     const indentCls = t.type === 'open' ? ' hex-flow-delim-open' : t.type === 'close' ? ' hex-flow-delim-close' : '';
     if (t.resolved) {
       return `<span class="hex-flow-item${indentCls}">${renderPatternGlyphHtml(t.resolved, { pxPerStep })}</span>`;
@@ -165,12 +564,15 @@ export function renderSpellBlockHtml(code, index = null, opts = {}) {
     if (t.type === 'comment') {
       return `<div class="hex-line-row hex-line-comment" style="padding-left:${pad}px">// ${escapeHtml(t.comment)}</div>`;
     }
+    const commentHtml = t.comment ? `<span class="hex-line-note">// ${escapeHtml(t.comment)}</span>` : '';
+    if (t.type === 'iota') {
+      return `<div class="hex-line-row" style="padding-left:${pad}px"><span class="hex-line-iota">${renderIotaHtml(t.iota, { pxPerStep: Math.max(10, pxPerStep - 2), index })}</span>${commentHtml}</div>`;
+    }
     const glyphHtml = t.resolved
       ? renderPatternGlyphHtml(t.resolved, { pxPerStep: Math.max(10, pxPerStep - 2) })
       : `<span class="hex-token-missing">${escapeHtml(t.raw)}</span>`;
     const nameLabel = t.resolved?.nameZh || t.resolved?.nameEn || t.raw;
     const argsHtml = t.resolved?.args ? `<span class="hex-line-args">${escapeHtml(t.resolved.args)}</span>` : '';
-    const commentHtml = t.comment ? `<span class="hex-line-note">// ${escapeHtml(t.comment)}</span>` : '';
     return `<div class="hex-line-row" style="padding-left:${pad}px">${glyphHtml}<span class="hex-line-name">${escapeHtml(nameLabel)}</span>${argsHtml}${commentHtml}</div>`;
   }).join('');
 

@@ -395,7 +395,7 @@ function upgradeLegacyIotas(root, getIndex, isOwned) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
     acceptNode(node) {
       const p = node.parentElement;
-      if (!p || !isOwned(p) || p.closest('script,style,pre,code,textarea,input,svg,.cm-editor')) return NodeFilter.FILTER_REJECT;
+      if (!p || !isOwned(p) || p.closest('script,style,pre,code,textarea,input,svg,.cm-editor,.hex-spell-block')) return NodeFilter.FILTER_REJECT;
       if (!node.nodeValue || !node.nodeValue.includes('iota:')) return NodeFilter.FILTER_REJECT;
       return NodeFilter.FILTER_ACCEPT;
     },

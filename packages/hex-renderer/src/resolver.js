@@ -237,8 +237,9 @@ export function createHexIndex(patterns = [], bookEntries = []) {
       }
     }
 
-    // 4. 显式方向 + 笔顺（支持括号/尖括号包裹）
-    const unwrapped = raw.replace(/^[<{]\s*|\s*[>}]$/g, '');
+    // 4. 显式方向 + 笔顺（支持 pattern{...} / 尖括号 / 花括号包裹）
+    const noPrefix = raw.replace(/^pattern\s*(?=\{)/i, '');
+    const unwrapped = noPrefix.replace(/^[<{]\s*|\s*[>}]$/g, '');
     if ((m = unwrapped.match(/^([A-Za-z_]+)\s*[,\s]\s*([wasdqe]*)$/i))) {
       const sd = dirIndexFromName(m[1]);
       const angles = anglesFromSignature(m[2]);
@@ -250,7 +251,66 @@ export function createHexIndex(patterns = [], bookEntries = []) {
     // 5. 短 id（放在方向+笔顺之后，避免覆盖短名）
     if (patByShort.has(lower)) return patByShort.get(lower);
 
-    // 6. 纯笔顺签名（≥1 个 wasdqe 字符）
+    // 6. HexParse 特殊图案简写与方言：num_<n> / pop / mask_[-v]+ / _<angles> / hermes / iris / thoth / concat / list_size
+    if ((m = raw.match(/^(?:num|number)_([+-]?(?:\d+\.?\d*|\.\d+))$/i))) {
+      const enc = encodeNumberLiteral(parseFloat(m[1]));
+      if (enc) {
+        return {
+          ...makeRawPattern(enc.startDir, enc.angles),
+          reg: 'hexcasting:number',
+          nameZh: '数值之精思',
+          nameEn: `Numerical Reflection: ${m[1]}`,
+          special: `数值之精思: ${m[1]}`,
+          args: '→ num',
+          mod: 'hexcasting',
+        };
+      }
+    }
+    const DIALECT_REG = {
+      hermes: 'hexcasting:eval',
+      iris: 'hexcasting:eval/cc',
+      thoth: 'hexcasting:for_each',
+      concat: 'hexcasting:add',
+      list_size: 'hexcasting:abs',
+    };
+    if (Object.prototype.hasOwnProperty.call(DIALECT_REG, lower) && patByReg.has(DIALECT_REG[lower])) {
+      return patByReg.get(DIALECT_REG[lower]);
+    }
+    if (lower === 'pop') {
+      const enc = encodeBookkeeperMask('v');
+      if (enc) {
+        return {
+          ...makeRawPattern(enc.startDir, enc.angles),
+          reg: 'hexcasting:mask',
+          nameZh: '簿记员之策略',
+          nameEn: "Bookkeeper's Gambit: v",
+          special: '簿记员之策略: v',
+          mod: 'hexcasting',
+        };
+      }
+    }
+    if (/^mask_[-v]+$/i.test(raw)) {
+      const maskStr = raw.slice(5).toLowerCase();
+      const enc = encodeBookkeeperMask(maskStr);
+      if (enc) {
+        return {
+          ...makeRawPattern(enc.startDir, enc.angles),
+          reg: 'hexcasting:mask',
+          nameZh: '簿记员之策略',
+          nameEn: `Bookkeeper's Gambit: ${maskStr}`,
+          special: `簿记员之策略: ${maskStr}`,
+          mod: 'hexcasting',
+        };
+      }
+    }
+    if (/^_[wasdqe]+$/i.test(raw)) {
+      const angles = anglesFromSignature(raw.slice(1));
+      if (angles !== null) {
+        return makeRawPattern(1, angles);
+      }
+    }
+
+    // 7. 纯笔顺签名（≥1 个 wasdqe 字符）
     if (/^[wasdqe]+$/i.test(raw)) {
       const angles = anglesFromSignature(raw);
       if (angles !== null) {

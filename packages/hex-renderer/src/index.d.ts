@@ -131,6 +131,7 @@ export function decodeA85(str: string): Uint8Array;
 export function parseNbt(bytes: Uint8Array | DataView): Record<string, unknown>;
 export function splitTopLevel(s: string): string[];
 export function parseIotaExpression(rawInput: string, index?: HexIndex | null): Record<string, unknown> | null;
+export function parseStyledIota(inner: string): Record<string, unknown> | null;
 export function parsePortable(raw: string): Record<string, unknown> | null;
 export function parseIotaString(str: string, index?: HexIndex | null): Record<string, unknown>;
 export function extractIota(nbt: unknown): Record<string, unknown>;
@@ -143,6 +144,7 @@ export function createHexIndex(patterns?: HexPatternRaw[], bookEntries?: HexBook
 export function renderPatternGlyphHtml(resolved: HexPatternResolved | null, opts?: { pxPerStep?: number; compact?: boolean; raw?: string }): string;
 export function renderBookRefHtml(entry: HexBookEntryResolved | null, customLabel?: string, rawKey?: string): string;
 export function renderInlineIotaHtml(rawExpr: string, index?: HexIndex | null, opts?: { pxPerStep?: number }): string;
+export function tokenizeSpellLine(body: string, index?: HexIndex | null): string[];
 export function parseSpellBlock(code: string, index?: HexIndex | null): Array<Record<string, unknown>>;
 export function renderSpellBlockHtml(code: string, index?: HexIndex | null, opts?: { pxPerStep?: number }): string;
 export function renderStackBlockHtml(code: string, index?: HexIndex | null, opts?: { pxPerStep?: number }): string;

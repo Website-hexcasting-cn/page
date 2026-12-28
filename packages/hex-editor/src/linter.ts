@@ -1,6 +1,6 @@
 // @hexcasting-cn/hex-editor — CodeMirror 6 实时语法校验（Lint）
 import { linter, type Diagnostic } from '@codemirror/lint';
-import { parseIotaExpression, type HexIndex } from '@hexcasting-cn/hex-renderer';
+import { parseIotaExpression, parseIotaString, tokenizeSpellLine, type HexIndex } from '@hexcasting-cn/hex-renderer';
 
 export function createHexLinter(getIndex: () => HexIndex | null) {
   return linter((view) => {
@@ -41,28 +41,51 @@ export function createHexLinter(getIndex: () => HexIndex | null) {
 
       if (inFence) {
         if (fenceLang === 'hex' || fenceLang === 'hexpattern') {
-          const clean = line.replace(/\/\/.*$/, '').replace(/\s+#.*$/, '').trim();
-          if (clean === '{' || clean === 'Introspection' || clean === '内省') {
-            braceStack.push(offset);
-          } else if (clean === '}' || clean === 'Retrospection' || clean === '反思') {
-            if (braceStack.length === 0) {
-              diagnostics.push({
-                from: offset,
-                to: offset + Math.max(1, line.length),
-                severity: 'warning',
-                message: '多余的反思 "}"（前面没有对应的内省 "{"）',
-              });
-            } else {
-              braceStack.pop();
-            }
-          } else if (index && clean && clean !== '\\' && clean !== 'Consideration' && clean !== '考量') {
-            if (!index.resolvePattern(clean)) {
-              diagnostics.push({
-                from: offset,
-                to: offset + line.length,
-                severity: 'warning',
-                message: `未识别图案："${clean}"`,
-              });
+          const clean = line.replace(/\/\/.*$/, '').replace(/(?:^|\s)#.*$/, '').trim();
+          const toks = tokenizeSpellLine(clean, index);
+          let searchFrom = 0;
+          for (const tok of toks) {
+            const relPos = Math.max(0, line.indexOf(tok, searchFrom));
+            const tokFrom = offset + relPos;
+            const tokTo = Math.min(offset + line.length, tokFrom + Math.max(1, tok.length));
+            searchFrom = relPos + tok.length;
+
+            if (tok === '{' || tok === '(' || tok === 'Introspection' || tok === '内省') {
+              braceStack.push(tokFrom);
+            } else if (tok === '}' || tok === ')' || tok === 'Retrospection' || tok === '反思') {
+              if (braceStack.length === 0) {
+                diagnostics.push({
+                  from: tokFrom,
+                  to: tokTo,
+                  severity: 'warning',
+                  message: `多余的反思 "${tok}"（前面没有对应的内省）`,
+                });
+              } else {
+                braceStack.pop();
+              }
+            } else if (
+              tok === '\\'
+              || tok === 'Consideration'
+              || tok === '考察'
+              || tok === '考量'
+            ) {
+              continue;
+            } else if (index) {
+              const resolvedPat = index.resolvePattern(tok);
+              if (!resolvedPat) {
+                const parsedIota = /^iota:/i.test(tok)
+                  ? parseIotaString('iota:' + tok.slice(5), index)
+                  : parseIotaExpression(tok, index);
+                const validIota = parsedIota && parsedIota['kind'] !== 'error' && parsedIota['kind'] !== 'unknown';
+                if (!validIota) {
+                  diagnostics.push({
+                    from: tokFrom,
+                    to: tokTo,
+                    severity: 'warning',
+                    message: `未识别图案或 Iota："${tok}"`,
+                  });
+                }
+              }
             }
           }
         }
@@ -78,9 +101,19 @@ export function createHexLinter(getIndex: () => HexIndex | null) {
         const start = m.index;
         let pos = re.lastIndex;
         let depth = 1;
+        let inQuote: string | null = null;
+        let esc = false;
         while (pos < line.length && depth > 0) {
-          if (line[pos] === '[') depth++;
-          else if (line[pos] === ']') depth--;
+          const ch = line[pos];
+          if (inQuote) {
+            if (esc) esc = false;
+            else if (ch === '\\') esc = true;
+            else if (ch === inQuote) inQuote = null;
+          } else {
+            if (ch === '"' || ch === "'") inQuote = ch;
+            else if (ch === '[') depth++;
+            else if (ch === ']') depth--;
+          }
           pos++;
         }
         if (depth !== 0) {

@@ -375,6 +375,9 @@ export function HexBookPickerModal({
 const IOTA_QUICK_PRESETS = [
   { label: 'Jump（红色）', expr: 'jump' },
   { label: '字符串（梅红）', expr: '"阿卡夏图书馆"' },
+  { label: '质性（绿色）', expr: 'prop_alpha' },
+  { label: '只读质性（粗体绿）', expr: 'prop/ro_alpha' },
+  { label: '自定义样式', expr: 'styled{自定义, #a6e3a1, serif bold}' },
   { label: '数字', expr: '42' },
   { label: '向量', expr: 'vec_0_1_0' },
   { label: '布尔真', expr: 'true' },
@@ -390,6 +393,16 @@ const IOTA_QUICK_PRESETS = [
   { label: '复合列表', expr: '[pattern{NORTH_EAST,qaq}, jump, "Hex"]' },
 ];
 
+const STYLED_FONT_OPTIONS = [
+  { value: '', label: '默认字体' },
+  { value: 'mono', label: 'mono 等宽' },
+  { value: 'sans', label: 'sans 黑体' },
+  { value: 'serif', label: 'serif 衬线' },
+  { value: 'kai', label: 'kai 楷体' },
+  { value: 'cursive', label: 'cursive 手写' },
+  { value: 'minecraft', label: 'minecraft 像素' },
+];
+
 export function HexIotaBuilderModal({
   open,
   index,
@@ -402,7 +415,43 @@ export function HexIotaBuilderModal({
   onInsert: (snippet: string) => void;
 }) {
   const [expr, setExpr] = useState('jump');
+  const [styledText, setStyledText] = useState('自定义文本');
+  const [styledColor, setStyledColor] = useState('#55ff55');
+  const [styledFont, setStyledFont] = useState('serif');
+  const [styledBold, setStyledBold] = useState(false);
+  const [styledItalic, setStyledItalic] = useState(false);
+  const [styledUnderline, setStyledUnderline] = useState(false);
+  const [styledStrike, setStyledStrike] = useState(false);
+
   const previewHtml = useMemo(() => renderInlineIotaHtml(expr, index, { pxPerStep: 12 }), [expr, index]);
+
+  const applyStyledBuilder = (overrides?: Partial<{
+    text: string;
+    color: string;
+    font: string;
+    bold: boolean;
+    italic: boolean;
+    underline: boolean;
+    strike: boolean;
+  }>) => {
+    const t = overrides?.text ?? styledText;
+    const c = overrides?.color ?? styledColor;
+    const f = overrides?.font ?? styledFont;
+    const b = overrides?.bold ?? styledBold;
+    const it = overrides?.italic ?? styledItalic;
+    const u = overrides?.underline ?? styledUnderline;
+    const s = overrides?.strike ?? styledStrike;
+    const safeText = /[,，{}\[\]]/.test(t) ? `"${t.replace(/"/g, '\\"')}"` : (t.trim() || '"文本"');
+    const styleTokens = [
+      f,
+      b ? 'bold' : '',
+      it ? 'italic' : '',
+      u ? 'underline' : '',
+      s ? 'strike' : '',
+    ].filter(Boolean).join(' ');
+    const parts = [safeText, c, styleTokens].filter(Boolean);
+    setExpr(`styled{${parts.join(', ')}}`);
+  };
 
   if (!open) return null;
 
@@ -425,7 +474,7 @@ export function HexIotaBuilderModal({
               autoFocus
               value={expr}
               onChange={(e) => setExpr(e.target.value)}
-              placeholder='例如：jump、"文本"、vec_1_2_3、entity_小咩'
+              placeholder='例如：jump、prop_alpha、styled{文本, #55ff55, serif bold}、vec_1_2_3'
               className="hex-ed-input"
               style={{ flex: 1, fontFamily: 'ui-monospace, monospace' }}
             />
@@ -443,6 +492,105 @@ export function HexIotaBuilderModal({
           <div style={{ padding: '12px 14px', borderRadius: 10, border: '1px solid var(--hex-border)', background: 'var(--hex-surface)', minHeight: 48, display: 'flex', alignItems: 'center' }}>
             <span dangerouslySetInnerHTML={{ __html: previewHtml }} />
           </div>
+
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              gap: 6,
+              padding: '8px 10px',
+              borderRadius: 10,
+              border: '1px dashed var(--hex-border)',
+              background: 'var(--hex-surface)',
+            }}
+          >
+            <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--hex-ink-muted)', marginRight: 2 }}>
+              自定义字体与颜色
+            </span>
+            <input
+              type="text"
+              value={styledText}
+              onChange={(e) => {
+                setStyledText(e.target.value);
+                applyStyledBuilder({ text: e.target.value });
+              }}
+              placeholder="显示文本"
+              className="hex-ed-input"
+              style={{ width: 120, height: 28, padding: '0 8px' }}
+            />
+            <input
+              type="color"
+              value={styledColor}
+              onChange={(e) => {
+                setStyledColor(e.target.value);
+                applyStyledBuilder({ color: e.target.value });
+              }}
+              title="选择颜色"
+              style={{ width: 32, height: 28, padding: 2, border: '1px solid var(--hex-border)', borderRadius: 6, background: 'transparent', cursor: 'pointer' }}
+            />
+            <select
+              value={styledFont}
+              onChange={(e) => {
+                setStyledFont(e.target.value);
+                applyStyledBuilder({ font: e.target.value });
+              }}
+              className="hex-ed-input"
+              style={{ height: 28, padding: '0 6px' }}
+              aria-label="选择字体"
+            >
+              {STYLED_FONT_OPTIONS.map((opt) => (
+                <option key={opt.value || 'default'} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className={`hex-ed-btn${styledBold ? ' is-active' : ''}`}
+              onClick={() => {
+                const next = !styledBold;
+                setStyledBold(next);
+                applyStyledBuilder({ bold: next });
+              }}
+            >
+              粗体
+            </button>
+            <button
+              type="button"
+              className={`hex-ed-btn${styledItalic ? ' is-active' : ''}`}
+              onClick={() => {
+                const next = !styledItalic;
+                setStyledItalic(next);
+                applyStyledBuilder({ italic: next });
+              }}
+            >
+              斜体
+            </button>
+            <button
+              type="button"
+              className={`hex-ed-btn${styledUnderline ? ' is-active' : ''}`}
+              onClick={() => {
+                const next = !styledUnderline;
+                setStyledUnderline(next);
+                applyStyledBuilder({ underline: next });
+              }}
+            >
+              下划线
+            </button>
+            <button
+              type="button"
+              className={`hex-ed-btn${styledStrike ? ' is-active' : ''}`}
+              onClick={() => {
+                const next = !styledStrike;
+                setStyledStrike(next);
+                applyStyledBuilder({ strike: next });
+              }}
+            >
+              删除线
+            </button>
+          </div>
+
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
             {IOTA_QUICK_PRESETS.map((p) => (
               <button key={p.expr} type="button" className="hex-ed-btn" onClick={() => setExpr(p.expr)}>
