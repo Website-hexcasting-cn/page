@@ -1,8 +1,8 @@
 {
   "schemaVersion": 3,
   "source": "Patchouli wheel/JAR + live-verified hexdoc sitemap/anchors + HexBug-data",
-  "updatedAt": "2026-12-20T14:27:39.986Z",
-  "total": 1457,
+  "updatedAt": "2026-12-28T12:41:46.245Z",
+  "total": 1470,
   "packages": 55,
   "langs": [
     "de_de",
@@ -16,13 +16,13 @@
     "ru_ru",
     "zh_cn"
   ],
-  "withDesc": 1389,
-  "withBookUrl": 1173,
-  "verifiedBookSites": 51,
-  "verifiedBookUrls": 1173,
-  "verifiedBookEntries": 452,
+  "withDesc": 1402,
+  "withBookUrl": 1121,
+  "verifiedBookSites": 50,
+  "verifiedBookUrls": 1121,
+  "verifiedBookEntries": 431,
   "books": 51,
-  "bookEntries": 528,
-  "nonPatternBookEntries": 191,
+  "bookEntries": 532,
+  "nonPatternBookEntries": 194,
   "skippedPackages": []
 }

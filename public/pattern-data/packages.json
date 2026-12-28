@@ -113,8 +113,8 @@
     "modid": "hexcasting",
     "bookBase": "https://hexcasting.hexxy.media/v/latest/1.20",
     "bookLangs": [
-      "zh_cn",
       "en_us",
+      "zh_cn",
       "ru_ru"
     ]
   },
@@ -551,36 +551,32 @@
   },
   {
     "pkg": "hexdoc-miehex-revolution",
-    "version": "1.0.3.7.1.20.1.1.1",
-    "count": 52,
+    "version": "1.0.3.8.1.20.1.1.1",
+    "count": 65,
     "modid": "miehex_revolution",
-    "bookBase": "https://hexbook.xm1221.cn/miehex-revolution/v/latest/355e060",
-    "bookLangs": [
-      "zh_cn",
-      "en_us",
-      "lzh"
-    ]
+    "bookBase": "",
+    "bookLangs": []
   },
   {
     "pkg": "hexdoc-abadoned-greatwork",
     "version": "0.0.1.1.20.1.1.0",
     "count": 8,
     "modid": "abadoned_greatwork",
-    "bookBase": "https://hexbook.xm1221.cn/abadoned-greatwork/v/latest/a5cd9ed",
+    "bookBase": "https://hexbook.xm1221.cn/abadoned-greatwork/v/latest/1c715f4",
     "bookLangs": [
-      "zh_cn",
-      "en_us"
+      "en_us",
+      "zh_cn"
     ]
   },
   {
     "pkg": "hexdoc-almightly-staff",
-    "version": "0.0.6.11.1.20.1.1.0",
+    "version": "0.0.6.13.1.20.1.1.0",
     "count": 0,
     "modid": "almightly_staff",
-    "bookBase": "https://hexbook.xm1221.cn/almightly-staff/v/latest/b28e567",
+    "bookBase": "https://hexbook.xm1221.cn/almightly-staff/v/latest/80e8aa9",
     "bookLangs": [
-      "zh_cn",
-      "en_us"
+      "en_us",
+      "zh_cn"
     ]
   },
   {
@@ -590,8 +586,8 @@
     "modid": "miehex",
     "bookBase": "https://hexbook.xm1221.cn/miehex-for-bigpackage/v/latest/7fd7673",
     "bookLangs": [
-      "zh_cn",
       "en_us",
+      "zh_cn",
       "lzh"
     ]
   }
