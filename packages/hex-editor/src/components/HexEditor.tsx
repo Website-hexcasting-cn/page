@@ -17,6 +17,7 @@ import {
   Download,
   ExternalLink,
   FolderOpen,
+  ImagePlus,
   Layers,
   ListOrdered,
   PenTool,
@@ -24,6 +25,7 @@ import {
   Save,
   Sparkles,
   Trash2,
+  Video,
 } from 'lucide-react';
 import { renderHexMarkdown, type HexIndex } from '@hexcasting-cn/hex-renderer';
 import { hydrateHexContent, loadHexData } from '@hexcasting-cn/hex-renderer/hydrate';
@@ -39,6 +41,14 @@ import {
   saveDraft,
   type TutorialDraft,
 } from '../storage';
+import {
+  buildTutorialZip,
+  extractReferencedImages,
+  formatBytes,
+  listStoredImages,
+  processAndStageImage,
+  type StoredImageAsset,
+} from '../images';
 import { HexBookPickerModal, HexIotaBuilderModal, HexStaffPickerModal } from './HexStaffPicker';
 
 export interface HexEditorProps {
@@ -82,6 +92,113 @@ function buildCmTheme(isDark: boolean) {
 const SPELL_SNIPPET = `\n\`\`\`hex\n// 你的法术示例\nhexcasting:get_caster\nhexcasting:entity_pos/eye\nNumerical Reflection: 5\n\`\`\`\n`;
 const STACK_SNIPPET = `\n\`\`\`hexstack\n+ vec_0_64_0 # 新入栈\n- jump       # 被消耗\n"hello"\nravenmind: entity_小咩\n\`\`\`\n`;
 const TRACE_SNIPPET = `\n\`\`\`hextrace\nstep: hexcasting:get_caster | 意识之精思\nstack:\n+ entity_小咩\n---\nstep: hexcasting:entity_pos/eye | 指南针之纯化\nstack:\n- entity_小咩\n+ vec_0_65.6_0\n\`\`\`\n`;
+const BILIBILI_SNIPPET = `\n:bilibili[BV1xx411c7mD]\n`;
+const PREVIEW_DEBOUNCE_MS = 280;
+
+type PreviewSegment =
+  | { kind: 'html'; key: string; html: string }
+  | { kind: 'bilibili'; key: string; bvid: string; page?: number; src: string; title: string };
+
+/**
+ * 在 HTML 写入 DOM 前将相对路径 assets/<filename> 替换为对应的 blob: URL；
+ * 若 IndexedDB 仍在初始化加载中，先移除 src 保留 data-orig-src，避免触发瞬时 404 请求。
+ */
+function resolvePreviewAssetUrls(html: string, urlMap: Map<string, string>, imagesReady: boolean): string {
+  return html.replace(/<img\b([^>]*)>/gi, (full, attrs: string) => {
+    const srcMatch = attrs.match(/\bsrc=(["'])((?:\.\/)?assets\/([^"'?#]+))\1/i);
+    if (!srcMatch) return full;
+    const rawSrc = srcMatch[2];
+    const fname = decodeURIComponent(srcMatch[3]).trim();
+    const blobUrl = urlMap.get(fname);
+    if (blobUrl) {
+      const nextAttrs = attrs.replace(srcMatch[0], `src="${blobUrl}" data-orig-src="${rawSrc}" loading="lazy"`);
+      return `<img${nextAttrs}>`;
+    }
+    if (!imagesReady) {
+      const nextAttrs = attrs.replace(srcMatch[0], `data-orig-src="${rawSrc}" loading="lazy"`);
+      return `<img${nextAttrs}>`;
+    }
+    return full;
+  });
+}
+
+function splitPreviewSegments(html: string): PreviewSegment[] {
+  const re = /<div class="hex-video-embed" data-hex-bilibili="1" data-bvid="(BV[0-9A-Za-z]{10})"(?: data-page="(\d+)")?><iframe\b[^>]*\bsrc="([^"]+)"[^>]*\btitle="([^"]*)"[^>]*><\/iframe><\/div>/g;
+  const segments: PreviewSegment[] = [];
+  const counts = new Map<string, number>();
+  let lastIdx = 0;
+  let htmlIdx = 0;
+  let m: RegExpExecArray | null;
+
+  while ((m = re.exec(html)) !== null) {
+    if (m.index > lastIdx) {
+      segments.push({ kind: 'html', key: `html-${htmlIdx++}`, html: html.slice(lastIdx, m.index) });
+    }
+    const bvid = m[1];
+    const page = m[2] ? Number.parseInt(m[2], 10) : undefined;
+    const baseKey = `${bvid}:${page ?? 1}`;
+    const occ = (counts.get(baseKey) ?? 0) + 1;
+    counts.set(baseKey, occ);
+    const decodedSrc = m[3].replace(/&amp;/g, '&');
+    const decodedTitle = m[4]
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&amp;/g, '&');
+    segments.push({
+      kind: 'bilibili',
+      key: `bili-${baseKey}-${occ}`,
+      bvid,
+      page,
+      src: decodedSrc,
+      title: decodedTitle || `Bilibili 视频 ${bvid}`,
+    });
+    lastIdx = re.lastIndex;
+  }
+
+  if (lastIdx < html.length) {
+    segments.push({ kind: 'html', key: `html-${htmlIdx++}`, html: html.slice(lastIdx) });
+  }
+  return segments;
+}
+
+const BilibiliEmbedFrame = React.memo(function BilibiliEmbedFrame({
+  bvid,
+  page,
+  src,
+  title,
+}: {
+  bvid: string;
+  page?: number;
+  src: string;
+  title: string;
+}) {
+  return (
+    <div
+      className="hex-video-embed"
+      data-hex-bilibili="1"
+      data-bvid={bvid}
+      data-page={page && page > 1 ? String(page) : undefined}
+    >
+      <iframe
+        src={src}
+        title={title}
+        loading="lazy"
+        scrolling="no"
+        frameBorder={0}
+        allowFullScreen
+        referrerPolicy="strict-origin-when-cross-origin"
+        sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
+      />
+    </div>
+  );
+});
+
+function isImageFile(file: File): boolean {
+  if (file.type && file.type.startsWith('image/')) return true;
+  return /\.(png|jpe?g|bmp|gif|svg|webp)$/i.test(file.name || '');
+}
 
 export function HexEditor({
   patternsUrl = '/pattern-data/patterns.json',
@@ -103,17 +220,24 @@ export function HexEditor({
   const [bookOpen, setBookOpen] = useState(false);
   const [iotaOpen, setIotaOpen] = useState(false);
   const [fileHandle, setFileHandle] = useState<FileSystemFileHandle | null>(null);
+  const [stagedImages, setStagedImages] = useState<StoredImageAsset[]>([]);
+  const [imagesReady, setImagesReady] = useState(false);
+  const [previewBody, setPreviewBody] = useState(STARTER_DRAFT.body);
 
   const indexRef = useRef<HexIndex | null>(null);
   const cmHostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
   const previewRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const blobUrlMapRef = useRef<Map<string, string>>(new Map());
+  const draftSlugRef = useRef(draft.slug);
   const suppressCmRef = useRef(false);
   const dirtyRef = useRef(false);
   const draftBodyRef = useRef(draft.body);
   indexRef.current = hexIndex;
   draftBodyRef.current = draft.body;
+  draftSlugRef.current = draft.slug;
 
   // 切换草稿、恢复本地草稿或导入文件时同步到 CodeMirror（不写入撤销历史，避免 Ctrl+Z 回退到示例模板或上一篇草稿）
   const syncDocToCm = useCallback((nextBody: string) => {
@@ -150,6 +274,7 @@ export function HexEditor({
         setDrafts(list);
         setActiveId(list[0].id);
         setDraft(list[0]);
+        setPreviewBody(list[0].body);
         syncDocToCm(list[0].body);
         setSaveLabel('已从本地恢复');
       } else {
@@ -159,6 +284,7 @@ export function HexEditor({
         setDrafts([STARTER_DRAFT]);
         setActiveId(STARTER_DRAFT.id);
         setDraft(STARTER_DRAFT);
+        setPreviewBody(STARTER_DRAFT.body);
         syncDocToCm(STARTER_DRAFT.body);
       }
     });
@@ -166,6 +292,31 @@ export function HexEditor({
       alive = false;
     };
   }, [syncDocToCm]);
+
+  // 2b. 从 IndexedDB 恢复已暂存的图片资产并生成 blob 预览 URL
+  useEffect(() => {
+    let alive = true;
+    const urlMap = blobUrlMapRef.current;
+    listStoredImages().then((items) => {
+      if (!alive) return;
+      for (const item of items) {
+        if (!urlMap.has(item.filename)) {
+          urlMap.set(item.filename, URL.createObjectURL(item.blob));
+        }
+      }
+      setStagedImages(items);
+      setImagesReady(true);
+    }).catch(() => {
+      if (alive) setImagesReady(true);
+    });
+    return () => {
+      alive = false;
+      for (const url of urlMap.values()) {
+        URL.revokeObjectURL(url);
+      }
+      urlMap.clear();
+    };
+  }, []);
 
   // 3. 自动保存（防抖 450ms，仅在用户实际编辑/新建/导入后触发）
   useEffect(() => {
@@ -251,21 +402,88 @@ export function HexEditor({
     view.focus();
   }, []);
 
-  // 5. 同构 HTML 预览（与 /posts/[id] 共用 hex-renderer，加异常隔离防崩）
+  // 4b. 预览内容防抖（输入时避免频繁重建 DOM 与中断 iframe 请求）
+  useEffect(() => {
+    if (draft.body === previewBody) return;
+    const t = setTimeout(() => {
+      setPreviewBody(draft.body);
+    }, PREVIEW_DEBOUNCE_MS);
+    return () => clearTimeout(t);
+  }, [draft.body, previewBody]);
+
+  // 5. 同构 HTML 预览（与 /posts/[id] 共用 hex-renderer，加异常隔离防崩；渲染前即解析 assets/* 为 blob URL，避免瞬时 404）
   const previewHtml = useMemo(() => {
     try {
-      return renderHexMarkdown(draft.body, { marked, index: hexIndex, pxPerStep: 14, inlinePxPerStep: 11 });
+      const raw = renderHexMarkdown(previewBody, { marked, index: hexIndex, pxPerStep: 14, inlinePxPerStep: 11 });
+      return resolvePreviewAssetUrls(raw, blobUrlMapRef.current, imagesReady);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       return `<p class="hex-token-missing">预览解析异常：${msg.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c] || c))}</p>`;
     }
-  }, [draft.body, hexIndex]);
+  }, [previewBody, hexIndex, stagedImages, imagesReady]);
+
+  const previewSegments = useMemo(() => splitPreviewSegments(previewHtml), [previewHtml]);
 
   useEffect(() => {
     const el = previewRef.current;
     if (!el) return;
     return hydrateHexContent(el, { index: hexIndex, patternUrlBase });
   }, [previewHtml, hexIndex, patternUrlBase, mode]);
+
+  const referencedImageNames = useMemo(() => extractReferencedImages(draft.body), [draft.body]);
+  const referencedStoredImages = useMemo(() => {
+    if (!referencedImageNames.length || !stagedImages.length) return [];
+    const byName = new Map(stagedImages.map((it) => [it.filename, it]));
+    return referencedImageNames.map((name) => byName.get(name)).filter((it): it is StoredImageAsset => Boolean(it));
+  }, [referencedImageNames, stagedImages]);
+
+  const handleImageFiles = useCallback(async (files: File[]) => {
+    if (!files.length) return;
+    const snippets: string[] = [];
+    const notes: string[] = [];
+    const addedAssets: StoredImageAsset[] = [];
+
+    for (const file of files) {
+      try {
+        const result = await processAndStageImage(file, draftSlugRef.current || '');
+        if (!blobUrlMapRef.current.has(result.asset.filename)) {
+          blobUrlMapRef.current.set(result.asset.filename, URL.createObjectURL(result.asset.blob));
+        }
+        addedAssets.push(result.asset);
+        snippets.push(result.markdown);
+        if (result.deduped) {
+          notes.push(`已复用 ${result.asset.filename}`);
+        } else if (result.compressed) {
+          notes.push(`已压缩 ${result.asset.filename}（${formatBytes(result.asset.size)}）`);
+        } else {
+          notes.push(`已插入 ${result.asset.filename}（${formatBytes(result.asset.size)}）`);
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        notes.push(msg);
+      }
+    }
+
+    if (addedAssets.length) {
+      setStagedImages((prev) => {
+        const map = new Map(prev.map((it) => [it.filename, it]));
+        for (const a of addedAssets) map.set(a.filename, a);
+        return Array.from(map.values());
+      });
+    }
+    if (snippets.length) {
+      insertSnippet(`\n${snippets.join('\n\n')}\n`);
+    }
+    if (notes.length) {
+      setSaveLabel(notes[notes.length - 1]);
+    }
+  }, [insertSnippet]);
+
+  const handleImageInput = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []).filter(isImageFile);
+    e.target.value = '';
+    if (files.length) await handleImageFiles(files);
+  };
 
   const updateDraftField = <K extends keyof TutorialDraft>(key: K, value: TutorialDraft[K]) => {
     dirtyRef.current = true;
@@ -286,6 +504,7 @@ export function HexEditor({
     dirtyRef.current = false;
     setActiveId(target.id);
     setDraft(target);
+    setPreviewBody(target.body);
     setFileHandle(null);
     syncDocToCm(target.body);
   };
@@ -297,6 +516,7 @@ export function HexEditor({
     setDrafts((prev) => [created, ...prev]);
     setActiveId(created.id);
     setDraft(created);
+    setPreviewBody(created.body);
     setFileHandle(null);
     syncDocToCm(created.body);
     setFmOpen(true);
@@ -310,6 +530,7 @@ export function HexEditor({
     setDrafts(rest);
     setActiveId(rest[0].id);
     setDraft(rest[0]);
+    setPreviewBody(rest[0].body);
     setFileHandle(null);
     syncDocToCm(rest[0].body);
   };
@@ -331,6 +552,7 @@ export function HexEditor({
     setDrafts((prev) => [imported, ...prev]);
     setActiveId(imported.id);
     setDraft(imported);
+    setPreviewBody(imported.body);
     syncDocToCm(imported.body);
     setSaveLabel(`已导入 ${filename || '.md'}`);
   };
@@ -376,13 +598,31 @@ export function HexEditor({
     }
   };
 
-  const handleDownload = () => {
+  const handleDownload = async () => {
     const md = composeFrontmatterMarkdown(draft);
+    const safeSlug = (draft.slug || 'tutorial').replace(/[^a-zA-Z0-9_-]+/g, '-');
+    const mdFilename = `${safeSlug}.md`;
+    if (referencedStoredImages.length > 0) {
+      try {
+        const zipBlob = await buildTutorialZip(mdFilename, md, referencedStoredImages);
+        const url = URL.createObjectURL(zipBlob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${safeSlug}.zip`;
+        a.click();
+        URL.revokeObjectURL(url);
+        setSaveLabel(`已导出 ${safeSlug}.zip（含 ${referencedStoredImages.length} 张引用图片）`);
+        return;
+      } catch {
+        setSaveLabel('ZIP 打包失败，请重试');
+        return;
+      }
+    }
     const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${(draft.slug || 'tutorial').replace(/[^a-zA-Z0-9_-]+/g, '-')}.md`;
+    a.download = mdFilename;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -409,6 +649,7 @@ export function HexEditor({
   return (
     <div className="hex-ed-shell">
       <input ref={fileInputRef} type="file" accept=".md,.mdx,text/markdown" hidden onChange={handleFileInput} />
+      <input ref={imageInputRef} type="file" accept="image/*" multiple hidden onChange={handleImageInput} />
 
       {/* 顶部工具条 */}
       <div className="hex-ed-topbar">
@@ -461,8 +702,13 @@ export function HexEditor({
               <Save size={14} /> 回写本地
             </button>
           ) : (
-            <button type="button" className="hex-ed-btn is-primary" onClick={handleDownload}>
-              <Download size={14} /> 下载 .md
+            <button
+              type="button"
+              className="hex-ed-btn is-primary"
+              onClick={handleDownload}
+              title={referencedStoredImages.length > 0 ? `打包导出 Markdown 及正文引用的 ${referencedStoredImages.length} 张图片` : '下载 Markdown 文件'}
+            >
+              <Download size={14} /> {referencedStoredImages.length > 0 ? `导出 .zip (${referencedStoredImages.length})` : '下载 .md'}
             </button>
           )}
         </div>
@@ -492,6 +738,12 @@ export function HexEditor({
         </button>
         <button type="button" className="hex-ed-btn is-ghost" onClick={() => insertSnippet(TRACE_SNIPPET)}>
           <ListOrdered size={14} /> 分步推演
+        </button>
+        <button type="button" className="hex-ed-btn is-ghost" onClick={() => imageInputRef.current?.click()} title="插入图片（支持拖拽/粘贴；位图自动压缩为 WebP 并去重命名）">
+          <ImagePlus size={14} /> 图片
+        </button>
+        <button type="button" className="hex-ed-btn is-ghost" onClick={() => insertSnippet(BILIBILI_SNIPPET)} title="插入安全的 Bilibili 视频嵌入指令">
+          <Video size={14} /> B站视频
         </button>
       </div>
 
@@ -536,11 +788,24 @@ export function HexEditor({
           onDrop={async (e) => {
             e.preventDefault();
             setDragOver(false);
-            const file = e.dataTransfer.files?.[0];
+            const dropped = Array.from(e.dataTransfer.files ?? []);
+            const imageFiles = dropped.filter(isImageFile);
+            if (imageFiles.length > 0) {
+              await handleImageFiles(imageFiles);
+              return;
+            }
+            const file = dropped[0];
             if (file) importMarkdownText(await file.text(), file.name);
           }}
+          onPaste={(e) => {
+            const items = Array.from(e.clipboardData?.files ?? []).filter(isImageFile);
+            if (items.length > 0) {
+              e.preventDefault();
+              void handleImageFiles(items);
+            }
+          }}
         >
-          {dragOver && <div className="hex-ed-drop-overlay">松开以导入 Markdown 文件</div>}
+          {dragOver && <div className="hex-ed-drop-overlay">松开以导入 Markdown 或插入图片</div>}
           <div ref={cmHostRef} className="hex-ed-cm-host" />
         </div>
 
@@ -558,7 +823,21 @@ export function HexEditor({
               <h1 className="hex-ed-article-title">{draft.title || '未命名教程'}</h1>
               {draft.description && <p className="hex-ed-article-desc">{draft.description}</p>}
             </header>
-            <div className="hex-ed-prose" dangerouslySetInnerHTML={{ __html: previewHtml }} />
+            <div className="hex-ed-prose">
+              {previewSegments.map((seg) => (
+                seg.kind === 'bilibili' ? (
+                  <BilibiliEmbedFrame
+                    key={seg.key}
+                    bvid={seg.bvid}
+                    page={seg.page}
+                    src={seg.src}
+                    title={seg.title}
+                  />
+                ) : (
+                  <div key={seg.key} dangerouslySetInnerHTML={{ __html: seg.html }} />
+                )
+              ))}
+            </div>
           </article>
         </div>
       </div>

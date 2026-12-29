@@ -11,6 +11,9 @@ import {
   renderTraceBlockHtml,
   tokenizeInlineDirectives,
   renderDirectiveHtml,
+  parseBilibiliRef,
+  renderBilibiliEmbedHtml,
+  escapeRawIframes,
 } from './blocks.js';
 
 const SPELL_LANGS = new Set(['hex', 'hexpattern']);
@@ -76,8 +79,30 @@ function transformChildren(node, index, opts) {
       continue;
     }
 
+    // 阻止任意原始 <iframe> HTML 节点
+    if (child.type === 'html' && typeof child.value === 'string' && /<iframe\b/i.test(child.value)) {
+      nextChildren.push({ type: 'text', value: escapeRawIframes(child.value) });
+      continue;
+    }
+
+    // 独立成段的 Bilibili 链接（纯文本或自动链接）转为安全白名单嵌入
+    if (child.type === 'paragraph' && Array.isArray(child.children) && child.children.length === 1) {
+      const only = child.children[0];
+      const rawUrl = only.type === 'link'
+        ? only.url
+        : (only.type === 'text' ? String(only.value || '').trim() : '');
+      if (/^https?:\/\/(?:www\.|m\.)?bilibili\.com\/video\/BV[0-9A-Za-z]{10}/i.test(rawUrl)
+        || /^https?:\/\/player\.bilibili\.com\/player\.html\?/i.test(rawUrl)) {
+        const parsedBili = parseBilibiliRef(rawUrl);
+        if (parsedBili) {
+          nextChildren.push({ type: 'html', value: renderBilibiliEmbedHtml(parsedBili) });
+          continue;
+        }
+      }
+    }
+
     if (child.type === 'text' && !skipInline && typeof child.value === 'string') {
-      if (child.value.includes(':pat[') || child.value.includes(':iota[') || child.value.includes(':book[')) {
+      if (child.value.includes(':pat[') || child.value.includes(':iota[') || child.value.includes(':book[') || child.value.includes(':bilibili[') || child.value.includes(':bili[')) {
         const parts = tokenizeInlineDirectives(child.value);
         if (parts.some((p) => p.type !== 'text')) {
           for (const p of parts) {

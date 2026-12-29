@@ -5,6 +5,9 @@ import {
   renderTraceBlockHtml,
   tokenizeInlineDirectives,
   renderDirectiveHtml,
+  parseBilibiliRef,
+  renderBilibiliEmbedHtml,
+  escapeRawIframes,
 } from './blocks.js';
 
 function replaceOutsideCodeSpans(line, replacer) {
@@ -69,8 +72,18 @@ export function renderHexMarkdown(markdown, opts = {}) {
         }
         continue;
       }
+      // 独立成行的 Bilibili 链接自动转为安全白名单嵌入
+      const trimmedLine = line.trim();
+      if (/^https?:\/\/(?:www\.|m\.)?bilibili\.com\/video\/BV[0-9A-Za-z]{10}/i.test(trimmedLine)
+        || /^https?:\/\/player\.bilibili\.com\/player\.html\?/i.test(trimmedLine)) {
+        const parsedBili = parseBilibiliRef(trimmedLine);
+        if (parsedBili) {
+          processed.push('\n' + stash(renderBilibiliEmbedHtml(parsedBili)) + '\n');
+          continue;
+        }
+      }
       // 非代码行：替换行内指令（跳过反引号行内代码）
-      if (line.includes(':pat[') || line.includes(':iota[') || line.includes(':book[')) {
+      if (line.includes(':pat[') || line.includes(':iota[') || line.includes(':book[') || line.includes(':bilibili[') || line.includes(':bili[')) {
         const replaced = replaceOutsideCodeSpans(line, (chunk) => {
           const parts = tokenizeInlineDirectives(chunk);
           if (!parts.some((p) => p.type !== 'text')) return chunk;
@@ -125,6 +138,11 @@ export function renderHexMarkdown(markdown, opts = {}) {
 
   const md = processed.join('\n');
   let html = marked && typeof marked.parse === 'function' ? String(marked.parse(md, { async: false })) : md;
+
+  // 兜底转义 marked 输出中的任意未转义原始 <iframe>（覆盖多行标签）；白名单 Bilibili 嵌入存放在 slots 中，将在下方安全还原
+  if (/<iframe\b/i.test(html)) {
+    html = escapeRawIframes(html);
+  }
 
   // 还原占位符
   html = html.replace(/\u0000HEXSLOT_(\d+)_\u0000/g, (_, idxStr) => slots[Number(idxStr)] ?? '');

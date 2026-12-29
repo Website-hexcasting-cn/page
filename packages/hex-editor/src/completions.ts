@@ -24,15 +24,33 @@ const IOTA_TEMPLATES = [
   { label: 'garbage', detail: '垃圾 Iota', apply: 'garbage]' },
 ];
 
+const BILI_TEMPLATES = [
+  { label: 'BV号示例', detail: '安全嵌入 Bilibili 视频（16:9 懒加载，禁用自动播放）', apply: 'BV1xx411c7mD]' },
+  { label: 'BV号|p=2', detail: '指定分 P 嵌入 Bilibili 视频', apply: 'BV1xx411c7mD|p=2]' },
+];
+
 export function createHexCompletionSource(getIndex: () => HexIndex | null) {
   return (context: CompletionContext): CompletionResult | null => {
-    const lineMatch = context.matchBefore(/:(pat|book|iota)\[[^\]\n]*/);
+    const lineMatch = context.matchBefore(/:(pat|book|iota|bilibili|bili)\[[^\]\n]*/);
     if (!lineMatch) return null;
 
     const bracketIdx = lineMatch.text.indexOf('[');
     const kind = lineMatch.text.slice(1, bracketIdx);
     const query = lineMatch.text.slice(bracketIdx + 1).trim().toLowerCase();
     const from = lineMatch.from + bracketIdx + 1;
+
+    if (kind === 'bilibili' || kind === 'bili') {
+      return {
+        from,
+        options: BILI_TEMPLATES.map((t) => ({
+          label: t.label,
+          detail: t.detail,
+          apply: t.apply,
+          type: 'keyword',
+        })),
+        filter: false,
+      };
+    }
 
     if (kind === 'iota') {
       const options = IOTA_TEMPLATES

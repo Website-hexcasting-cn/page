@@ -12,7 +12,9 @@ export interface TutorialDraft {
 }
 
 const DB_NAME = 'hex-tutorial-editor-v1';
+const DB_VERSION = 2;
 const STORE_NAME = 'drafts';
+export const IMAGE_STORE_NAME = 'images';
 const LS_KEY = 'hex-tutorial-editor-drafts-v1';
 
 const todayStr = () => new Date().toISOString().slice(0, 10);
@@ -105,22 +107,30 @@ export function createEmptyDraft(title = '未命名教程'): TutorialDraft {
   };
 }
 
-function openDb(): Promise<IDBDatabase> {
+export function openEditorDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === 'undefined') {
       reject(new Error('IndexedDB unavailable'));
       return;
     }
-    const req = indexedDB.open(DB_NAME, 1);
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains(STORE_NAME)) {
         db.createObjectStore(STORE_NAME, { keyPath: 'id' });
       }
+      if (!db.objectStoreNames.contains(IMAGE_STORE_NAME)) {
+        const imgStore = db.createObjectStore(IMAGE_STORE_NAME, { keyPath: 'filename' });
+        imgStore.createIndex('hash', 'hash', { unique: false });
+      }
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error || new Error('IndexedDB open failed'));
   });
+}
+
+function openDb(): Promise<IDBDatabase> {
+  return openEditorDb();
 }
 
 function readLs(): TutorialDraft[] {
