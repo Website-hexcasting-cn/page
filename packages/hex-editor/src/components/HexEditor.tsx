@@ -17,6 +17,7 @@ import {
   Download,
   ExternalLink,
   FolderOpen,
+  ImagePlus,
   Layers,
   ListOrdered,
   PenTool,
@@ -24,6 +25,7 @@ import {
   Save,
   Sparkles,
   Trash2,
+  Video,
 } from 'lucide-react';
 import { renderHexMarkdown, type HexIndex } from '@hexcasting-cn/hex-renderer';
 import { hydrateHexContent, loadHexData } from '@hexcasting-cn/hex-renderer/hydrate';
@@ -39,6 +41,14 @@ import {
   saveDraft,
   type TutorialDraft,
 } from '../storage';
+import {
+  buildTutorialZip,
+  extractReferencedImages,
+  formatBytes,
+  listStoredImages,
+  processAndStageImage,
+  type StoredImageAsset,
+} from '../images';
 import { HexBookPickerModal, HexIotaBuilderModal, HexStaffPickerModal } from './HexStaffPicker';
 
 export interface HexEditorProps {
@@ -82,6 +92,12 @@ function buildCmTheme(isDark: boolean) {
 const SPELL_SNIPPET = `\n\`\`\`hex\n// 你的法术示例\nhexcasting:get_caster\nhexcasting:entity_pos/eye\nNumerical Reflection: 5\n\`\`\`\n`;
 const STACK_SNIPPET = `\n\`\`\`hexstack\n+ vec_0_64_0 # 新入栈\n- jump       # 被消耗\n"hello"\nravenmind: entity_小咩\n\`\`\`\n`;
 const TRACE_SNIPPET = `\n\`\`\`hextrace\nstep: hexcasting:get_caster | 意识之精思\nstack:\n+ entity_小咩\n---\nstep: hexcasting:entity_pos/eye | 指南针之纯化\nstack:\n- entity_小咩\n+ vec_0_65.6_0\n\`\`\`\n`;
+const BILIBILI_SNIPPET = `\n:bilibili[BV1xx411c7mD]\n`;
+
+function isImageFile(file: File): boolean {
+  if (file.type && file.type.startsWith('image/')) return true;
+  return /\.(png|jpe?g|bmp|gif|svg|webp)$/i.test(file.name || '');
+}
 
 export function HexEditor({
   patternsUrl = '/pattern-data/patterns.json',
@@ -103,17 +119,22 @@ export function HexEditor({
   const [bookOpen, setBookOpen] = useState(false);
   const [iotaOpen, setIotaOpen] = useState(false);
   const [fileHandle, setFileHandle] = useState<FileSystemFileHandle | null>(null);
+  const [stagedImages, setStagedImages] = useState<StoredImageAsset[]>([]);
 
   const indexRef = useRef<HexIndex | null>(null);
   const cmHostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
   const previewRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const blobUrlMapRef = useRef<Map<string, string>>(new Map());
+  const draftSlugRef = useRef(draft.slug);
   const suppressCmRef = useRef(false);
   const dirtyRef = useRef(false);
   const draftBodyRef = useRef(draft.body);
   indexRef.current = hexIndex;
   draftBodyRef.current = draft.body;
+  draftSlugRef.current = draft.slug;
 
   // 切换草稿、恢复本地草稿或导入文件时同步到 CodeMirror（不写入撤销历史，避免 Ctrl+Z 回退到示例模板或上一篇草稿）
   const syncDocToCm = useCallback((nextBody: string) => {
@@ -166,6 +187,28 @@ export function HexEditor({
       alive = false;
     };
   }, [syncDocToCm]);
+
+  // 2b. 从 IndexedDB 恢复已暂存的图片资产并生成 blob 预览 URL
+  useEffect(() => {
+    let alive = true;
+    const urlMap = blobUrlMapRef.current;
+    listStoredImages().then((items) => {
+      if (!alive) return;
+      for (const item of items) {
+        if (!urlMap.has(item.filename)) {
+          urlMap.set(item.filename, URL.createObjectURL(item.blob));
+        }
+      }
+      setStagedImages(items);
+    });
+    return () => {
+      alive = false;
+      for (const url of urlMap.values()) {
+        URL.revokeObjectURL(url);
+      }
+      urlMap.clear();
+    };
+  }, []);
 
   // 3. 自动保存（防抖 450ms，仅在用户实际编辑/新建/导入后触发）
   useEffect(() => {
@@ -264,8 +307,81 @@ export function HexEditor({
   useEffect(() => {
     const el = previewRef.current;
     if (!el) return;
+    // 将相对路径 assets/<filename> 解析为 IndexedDB 对应的 blob URL 供实时预览
+    const urlMap = blobUrlMapRef.current;
+    const imgs = el.querySelectorAll<HTMLImageElement>('img');
+    for (const img of imgs) {
+      const rawSrc = img.getAttribute('data-orig-src') ?? img.getAttribute('src') ?? '';
+      const m = rawSrc.match(/^(?:\.\/)?assets\/([^?#]+)$/);
+      if (m) {
+        const fname = decodeURIComponent(m[1]).trim();
+        const blobUrl = urlMap.get(fname);
+        if (blobUrl) {
+          img.setAttribute('data-orig-src', rawSrc);
+          if (img.getAttribute('src') !== blobUrl) {
+            img.setAttribute('src', blobUrl);
+          }
+          img.loading = 'lazy';
+        }
+      }
+    }
     return hydrateHexContent(el, { index: hexIndex, patternUrlBase });
-  }, [previewHtml, hexIndex, patternUrlBase, mode]);
+  }, [previewHtml, hexIndex, patternUrlBase, mode, stagedImages]);
+
+  const referencedImageNames = useMemo(() => extractReferencedImages(draft.body), [draft.body]);
+  const referencedStoredImages = useMemo(() => {
+    if (!referencedImageNames.length || !stagedImages.length) return [];
+    const byName = new Map(stagedImages.map((it) => [it.filename, it]));
+    return referencedImageNames.map((name) => byName.get(name)).filter((it): it is StoredImageAsset => Boolean(it));
+  }, [referencedImageNames, stagedImages]);
+
+  const handleImageFiles = useCallback(async (files: File[]) => {
+    if (!files.length) return;
+    const snippets: string[] = [];
+    const notes: string[] = [];
+    const addedAssets: StoredImageAsset[] = [];
+
+    for (const file of files) {
+      try {
+        const result = await processAndStageImage(file, draftSlugRef.current || '');
+        if (!blobUrlMapRef.current.has(result.asset.filename)) {
+          blobUrlMapRef.current.set(result.asset.filename, URL.createObjectURL(result.asset.blob));
+        }
+        addedAssets.push(result.asset);
+        snippets.push(result.markdown);
+        if (result.deduped) {
+          notes.push(`已复用 ${result.asset.filename}`);
+        } else if (result.compressed) {
+          notes.push(`已压缩 ${result.asset.filename}（${formatBytes(result.asset.size)}）`);
+        } else {
+          notes.push(`已插入 ${result.asset.filename}（${formatBytes(result.asset.size)}）`);
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        notes.push(msg);
+      }
+    }
+
+    if (addedAssets.length) {
+      setStagedImages((prev) => {
+        const map = new Map(prev.map((it) => [it.filename, it]));
+        for (const a of addedAssets) map.set(a.filename, a);
+        return Array.from(map.values());
+      });
+    }
+    if (snippets.length) {
+      insertSnippet(`\n${snippets.join('\n\n')}\n`);
+    }
+    if (notes.length) {
+      setSaveLabel(notes[notes.length - 1]);
+    }
+  }, [insertSnippet]);
+
+  const handleImageInput = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []).filter(isImageFile);
+    e.target.value = '';
+    if (files.length) await handleImageFiles(files);
+  };
 
   const updateDraftField = <K extends keyof TutorialDraft>(key: K, value: TutorialDraft[K]) => {
     dirtyRef.current = true;
@@ -376,13 +492,31 @@ export function HexEditor({
     }
   };
 
-  const handleDownload = () => {
+  const handleDownload = async () => {
     const md = composeFrontmatterMarkdown(draft);
+    const safeSlug = (draft.slug || 'tutorial').replace(/[^a-zA-Z0-9_-]+/g, '-');
+    const mdFilename = `${safeSlug}.md`;
+    if (referencedStoredImages.length > 0) {
+      try {
+        const zipBlob = await buildTutorialZip(mdFilename, md, referencedStoredImages);
+        const url = URL.createObjectURL(zipBlob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${safeSlug}.zip`;
+        a.click();
+        URL.revokeObjectURL(url);
+        setSaveLabel(`已导出 ${safeSlug}.zip（含 ${referencedStoredImages.length} 张引用图片）`);
+        return;
+      } catch {
+        setSaveLabel('ZIP 打包失败，请重试');
+        return;
+      }
+    }
     const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${(draft.slug || 'tutorial').replace(/[^a-zA-Z0-9_-]+/g, '-')}.md`;
+    a.download = mdFilename;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -409,6 +543,7 @@ export function HexEditor({
   return (
     <div className="hex-ed-shell">
       <input ref={fileInputRef} type="file" accept=".md,.mdx,text/markdown" hidden onChange={handleFileInput} />
+      <input ref={imageInputRef} type="file" accept="image/*" multiple hidden onChange={handleImageInput} />
 
       {/* 顶部工具条 */}
       <div className="hex-ed-topbar">
@@ -461,8 +596,13 @@ export function HexEditor({
               <Save size={14} /> 回写本地
             </button>
           ) : (
-            <button type="button" className="hex-ed-btn is-primary" onClick={handleDownload}>
-              <Download size={14} /> 下载 .md
+            <button
+              type="button"
+              className="hex-ed-btn is-primary"
+              onClick={handleDownload}
+              title={referencedStoredImages.length > 0 ? `打包导出 Markdown 及正文引用的 ${referencedStoredImages.length} 张图片` : '下载 Markdown 文件'}
+            >
+              <Download size={14} /> {referencedStoredImages.length > 0 ? `导出 .zip (${referencedStoredImages.length})` : '下载 .md'}
             </button>
           )}
         </div>
@@ -492,6 +632,12 @@ export function HexEditor({
         </button>
         <button type="button" className="hex-ed-btn is-ghost" onClick={() => insertSnippet(TRACE_SNIPPET)}>
           <ListOrdered size={14} /> 分步推演
+        </button>
+        <button type="button" className="hex-ed-btn is-ghost" onClick={() => imageInputRef.current?.click()} title="插入图片（支持拖拽/粘贴；位图自动压缩为 WebP 并去重命名）">
+          <ImagePlus size={14} /> 图片
+        </button>
+        <button type="button" className="hex-ed-btn is-ghost" onClick={() => insertSnippet(BILIBILI_SNIPPET)} title="插入安全的 Bilibili 视频嵌入指令">
+          <Video size={14} /> B站视频
         </button>
       </div>
 
@@ -536,11 +682,24 @@ export function HexEditor({
           onDrop={async (e) => {
             e.preventDefault();
             setDragOver(false);
-            const file = e.dataTransfer.files?.[0];
+            const dropped = Array.from(e.dataTransfer.files ?? []);
+            const imageFiles = dropped.filter(isImageFile);
+            if (imageFiles.length > 0) {
+              await handleImageFiles(imageFiles);
+              return;
+            }
+            const file = dropped[0];
             if (file) importMarkdownText(await file.text(), file.name);
           }}
+          onPaste={(e) => {
+            const items = Array.from(e.clipboardData?.files ?? []).filter(isImageFile);
+            if (items.length > 0) {
+              e.preventDefault();
+              void handleImageFiles(items);
+            }
+          }}
         >
-          {dragOver && <div className="hex-ed-drop-overlay">松开以导入 Markdown 文件</div>}
+          {dragOver && <div className="hex-ed-drop-overlay">松开以导入 Markdown 或插入图片</div>}
           <div ref={cmHostRef} className="hex-ed-cm-host" />
         </div>
 

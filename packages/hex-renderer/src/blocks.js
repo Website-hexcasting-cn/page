@@ -771,10 +771,109 @@ export function renderTraceBlockHtml(code, index = null, opts = {}) {
   );
 }
 
-/** 扫描文本中的 :pat[...] / :iota[...] / :book[...]（支持嵌套方括号） */
+/** 将任意原始 <iframe> 标签转义为纯文本，防止 XSS / 任意嵌入 */
+export function escapeRawIframes(html) {
+  return String(html ?? '').replace(
+    /<iframe\b[^>]*>[\s\S]*?<\/iframe\s*>|<iframe\b[^>]*\/?>/gi,
+    (match) => escapeHtml(match),
+  );
+}
+
+const BVID_RE = /^BV[0-9A-Za-z]{10}$/;
+
+function normalizeBiliPage(rawPage) {
+  if (rawPage === undefined || rawPage === null || rawPage === '') return null;
+  const n = Number.parseInt(String(rawPage).trim(), 10);
+  if (!Number.isFinite(n) || n < 1 || n > 999) return null;
+  return n;
+}
+
+/**
+ * 解析 Bilibili 视频引用（仅允许白名单 BV 号与可选分 P）：
+ * - BV1xx411c7mD
+ * - BV1xx411c7mD|p=2 或 BV1xx411c7mD|2
+ * - https://www.bilibili.com/video/BV1xx411c7mD?p=2
+ * - https://player.bilibili.com/player.html?bvid=BV1xx411c7mD&page=2
+ */
+export function parseBilibiliRef(input) {
+  const raw = String(input ?? '').trim();
+  if (!raw) return null;
+
+  const pipeIdx = raw.indexOf('|');
+  const main = (pipeIdx >= 0 ? raw.slice(0, pipeIdx) : raw).trim();
+  const extra = pipeIdx >= 0 ? raw.slice(pipeIdx + 1).trim() : '';
+
+  let bvid = '';
+  let page = null;
+
+  if (BVID_RE.test(main)) {
+    bvid = main;
+  } else {
+    try {
+      const normalized = /^https?:\/\//i.test(main) ? main : `https://${main}`;
+      const u = new URL(normalized);
+      const host = u.hostname.toLowerCase();
+      if (host === 'bilibili.com' || host === 'www.bilibili.com' || host === 'm.bilibili.com') {
+        const vm = u.pathname.match(/\/video\/(BV[0-9A-Za-z]{10})(?:\/|$)/);
+        if (!vm) return null;
+        bvid = vm[1];
+        page = normalizeBiliPage(u.searchParams.get('p') ?? u.searchParams.get('page'));
+      } else if (host === 'player.bilibili.com' && u.pathname === '/player.html') {
+        const qBv = (u.searchParams.get('bvid') || '').trim();
+        if (!BVID_RE.test(qBv)) return null;
+        bvid = qBv;
+        page = normalizeBiliPage(u.searchParams.get('page') ?? u.searchParams.get('p'));
+      } else {
+        return null;
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  if (extra) {
+    const pm = extra.match(/^(?:p|page)\s*=\s*(\d+)$/i) || extra.match(/^(\d+)$/);
+    if (pm) {
+      page = normalizeBiliPage(pm[1]);
+    }
+  }
+
+  const params = new URLSearchParams({ bvid });
+  if (page && page > 1) params.set('page', String(page));
+  params.set('autoplay', '0');
+  return {
+    bvid,
+    page,
+    src: `https://player.bilibili.com/player.html?${params.toString()}`,
+  };
+}
+
+/** 渲染安全的响应式 Bilibili 视频嵌入容器 */
+export function renderBilibiliEmbedHtml(parsedOrInput) {
+  const parsed = typeof parsedOrInput === 'object' && parsedOrInput?.bvid && parsedOrInput?.src
+    ? parsedOrInput
+    : parseBilibiliRef(parsedOrInput);
+  if (!parsed) {
+    return `<span class="hex-token-missing" title="无效的 Bilibili 视频引用">${escapeHtml(String(parsedOrInput ?? ''))}</span>`;
+  }
+  const title = parsed.page && parsed.page > 1
+    ? `Bilibili 视频 ${parsed.bvid}（P${parsed.page}）`
+    : `Bilibili 视频 ${parsed.bvid}`;
+  const pageAttr = parsed.page && parsed.page > 1 ? ` data-page="${parsed.page}"` : '';
+  return (
+    `<div class="hex-video-embed" data-hex-bilibili="1" data-bvid="${escapeAttr(parsed.bvid)}"${pageAttr}>` +
+      `<iframe src="${escapeAttr(parsed.src)}" title="${escapeAttr(title)}" ` +
+      `loading="lazy" scrolling="no" frameborder="0" allowfullscreen="allowfullscreen" ` +
+      `referrerpolicy="strict-origin-when-cross-origin" ` +
+      `sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"></iframe>` +
+    `</div>`
+  );
+}
+
+/** 扫描文本中的 :pat[...] / :iota[...] / :book[...] / :bilibili[...]（支持嵌套方括号） */
 export function tokenizeInlineDirectives(text) {
   const parts = [];
-  const re = /:(pat|iota|book)\[/g;
+  const re = /:(pat|iota|book|bilibili|bili)\[/g;
   let last = 0;
   let m;
   while ((m = re.exec(text)) !== null) {
@@ -813,7 +912,7 @@ export function tokenizeInlineDirectives(text) {
   return parts;
 }
 
-/** 渲染单条行内指令 (:pat[...] / :iota[...] / :book[...]) */
+/** 渲染单条行内指令 (:pat[...] / :iota[...] / :book[...] / :bilibili[...]) */
 export function renderDirectiveHtml(kind, value, index = null, opts = {}) {
   const raw = String(value ?? '').trim();
   if (kind === 'pat') {
@@ -829,6 +928,9 @@ export function renderDirectiveHtml(kind, value, index = null, opts = {}) {
     const label = pipe >= 0 ? raw.slice(pipe + 1).trim() : '';
     const entry = index?.resolveBookEntry(key) ?? null;
     return renderBookRefHtml(entry, label, key);
+  }
+  if (kind === 'bilibili' || kind === 'bili') {
+    return renderBilibiliEmbedHtml(raw);
   }
   return escapeHtml(raw);
 }
