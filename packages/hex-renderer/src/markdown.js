@@ -8,6 +8,7 @@ import {
   parseBilibiliRef,
   renderBilibiliEmbedHtml,
   escapeRawIframes,
+  applyImageSizeAttrs,
 } from './blocks.js';
 
 function replaceOutsideCodeSpans(line, replacer) {
@@ -142,6 +143,11 @@ export function renderHexMarkdown(markdown, opts = {}) {
   // 兜底转义 marked 输出中的任意未转义原始 <iframe>（覆盖多行标签）；白名单 Bilibili 嵌入存放在 slots 中，将在下方安全还原
   if (/<iframe\b/i.test(html)) {
     html = escapeRawIframes(html);
+  }
+
+  // 解析安全的图片显示宽度语法 ![说明|60%](...) / ![说明|md](...)
+  if (/<img\b/i.test(html)) {
+    html = applyImageSizeAttrs(html);
   }
 
   // 还原占位符

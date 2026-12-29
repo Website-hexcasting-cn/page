@@ -150,6 +150,8 @@ export function renderSpellBlockHtml(code: string, index?: HexIndex | null, opts
 export function renderStackBlockHtml(code: string, index?: HexIndex | null, opts?: { pxPerStep?: number }): string;
 export function renderTraceBlockHtml(code: string, index?: HexIndex | null, opts?: { pxPerStep?: number }): string;
 export function escapeRawIframes(html: string): string;
+export function parseImageAltWidth(rawAlt: string): { alt: string; width: string | null; preset: string | null };
+export function applyImageSizeAttrs(html: string): string;
 export function parseBilibiliRef(input: string): { bvid: string; page: number | null; src: string } | null;
 export function renderBilibiliEmbedHtml(parsedOrInput: string | { bvid: string; page?: number | null; src: string }): string;
 export function tokenizeInlineDirectives(text: string): Array<{ type: string; value: string }>;

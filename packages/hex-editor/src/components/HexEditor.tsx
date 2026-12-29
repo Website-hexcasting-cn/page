@@ -50,6 +50,7 @@ import {
   type StoredImageAsset,
 } from '../images';
 import { HexBookPickerModal, HexIotaBuilderModal, HexStaffPickerModal } from './HexStaffPicker';
+import { HexImageCropModal } from './HexImageCropModal';
 
 export interface HexEditorProps {
   patternsUrl?: string;
@@ -200,6 +201,28 @@ function isImageFile(file: File): boolean {
   return /\.(png|jpe?g|bmp|gif|svg|webp)$/i.test(file.name || '');
 }
 
+function isCroppableBitmap(file: File): boolean {
+  const mime = (file.type || '').toLowerCase();
+  const ext = (file.name || '').toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] ?? '';
+  if (mime === 'image/gif' || ext === 'gif' || mime === 'image/svg+xml' || ext === 'svg') return false;
+  return isImageFile(file);
+}
+
+function applyWidthToImageMarkdown(markdown: string, widthPreset: string | null): string {
+  return markdown.replace(/^!\[([^\]]*)\]\(([^)]+)\)$/, (_, rawAlt: string, url: string) => {
+    const pipeIdx = rawAlt.lastIndexOf('|');
+    let baseAlt = rawAlt;
+    if (pipeIdx >= 0) {
+      const spec = rawAlt.slice(pipeIdx + 1).trim().toLowerCase();
+      if (/^(?:sm|md|lg|full|\d{1,3}%)$/.test(spec)) {
+        baseAlt = rawAlt.slice(0, pipeIdx).trim();
+      }
+    }
+    const nextAlt = widthPreset && widthPreset !== '100%' ? `${baseAlt}|${widthPreset}` : baseAlt;
+    return `![${nextAlt}](${url})`;
+  });
+}
+
 export function HexEditor({
   patternsUrl = '/pattern-data/patterns.json',
   bookEntriesUrl = '/pattern-data/book-entries.json',
@@ -223,6 +246,8 @@ export function HexEditor({
   const [stagedImages, setStagedImages] = useState<StoredImageAsset[]>([]);
   const [imagesReady, setImagesReady] = useState(false);
   const [previewBody, setPreviewBody] = useState(STARTER_DRAFT.body);
+  const [cropQueue, setCropQueue] = useState<File[]>([]);
+  const [cropIndex, setCropIndex] = useState(0);
 
   const indexRef = useRef<HexIndex | null>(null);
   const cmHostRef = useRef<HTMLDivElement | null>(null);
@@ -437,20 +462,20 @@ export function HexEditor({
     return referencedImageNames.map((name) => byName.get(name)).filter((it): it is StoredImageAsset => Boolean(it));
   }, [referencedImageNames, stagedImages]);
 
-  const handleImageFiles = useCallback(async (files: File[]) => {
-    if (!files.length) return;
+  const stageAndInsertImages = useCallback(async (items: Array<{ file: File; widthPreset?: string | null }>) => {
+    if (!items.length) return;
     const snippets: string[] = [];
     const notes: string[] = [];
     const addedAssets: StoredImageAsset[] = [];
 
-    for (const file of files) {
+    for (const { file, widthPreset = null } of items) {
       try {
         const result = await processAndStageImage(file, draftSlugRef.current || '');
         if (!blobUrlMapRef.current.has(result.asset.filename)) {
           blobUrlMapRef.current.set(result.asset.filename, URL.createObjectURL(result.asset.blob));
         }
         addedAssets.push(result.asset);
-        snippets.push(result.markdown);
+        snippets.push(applyWidthToImageMarkdown(result.markdown, widthPreset));
         if (result.deduped) {
           notes.push(`已复用 ${result.asset.filename}`);
         } else if (result.compressed) {
@@ -478,6 +503,57 @@ export function HexEditor({
       setSaveLabel(notes[notes.length - 1]);
     }
   }, [insertSnippet]);
+
+  const handleImageFiles = useCallback(async (files: File[]) => {
+    if (!files.length) return;
+    const directFiles = files.filter((f) => !isCroppableBitmap(f));
+    const croppableFiles = files.filter(isCroppableBitmap);
+
+    if (directFiles.length) {
+      await stageAndInsertImages(directFiles.map((file) => ({ file })));
+    }
+    if (croppableFiles.length) {
+      setCropQueue(croppableFiles);
+      setCropIndex(0);
+    }
+  }, [stageAndInsertImages]);
+
+  const handleCropCancel = useCallback(() => {
+    setCropQueue([]);
+    setCropIndex(0);
+  }, []);
+
+  const handleCropConfirm = useCallback(async (file: File, widthPreset: string | null) => {
+    await stageAndInsertImages([{ file, widthPreset }]);
+    if (cropIndex + 1 < cropQueue.length) {
+      setCropIndex((i) => i + 1);
+    } else {
+      setCropQueue([]);
+      setCropIndex(0);
+    }
+  }, [stageAndInsertImages, cropIndex, cropQueue.length]);
+
+  const applyWidthPresetAtCursor = useCallback((widthPreset: string | null) => {
+    const view = viewRef.current;
+    if (!view) return;
+    const pos = view.state.selection.main.head;
+    const line = view.state.doc.lineAt(pos);
+    const imgRe = /!\[([^\]]*)\]\(([^)]+)\)/g;
+    let m: RegExpExecArray | null;
+    while ((m = imgRe.exec(line.text)) !== null) {
+      const from = line.from + m.index;
+      const to = from + m[0].length;
+      const next = applyWidthToImageMarkdown(m[0], widthPreset);
+      view.dispatch({
+        changes: { from, to, insert: next },
+        selection: { anchor: from + next.length },
+      });
+      view.focus();
+      setSaveLabel(`已设置图片宽度 ${widthPreset || '100%'}`);
+      return;
+    }
+    setSaveLabel('请将光标移到图片行');
+  }, []);
 
   const handleImageInput = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files ?? []).filter(isImageFile);
@@ -739,9 +815,14 @@ export function HexEditor({
         <button type="button" className="hex-ed-btn is-ghost" onClick={() => insertSnippet(TRACE_SNIPPET)}>
           <ListOrdered size={14} /> 分步推演
         </button>
-        <button type="button" className="hex-ed-btn is-ghost" onClick={() => imageInputRef.current?.click()} title="插入图片（支持拖拽/粘贴；位图自动压缩为 WebP 并去重命名）">
+        <button type="button" className="hex-ed-btn is-ghost" onClick={() => imageInputRef.current?.click()} title="插入图片（支持拖拽/粘贴与交互裁剪；位图自动压缩为 WebP 并去重命名）">
           <ImagePlus size={14} /> 图片
         </button>
+        <div className="hex-ed-size-group" role="group" aria-label="快捷调整光标所在行图片宽度">
+          <button type="button" className="hex-ed-btn" onClick={() => applyWidthPresetAtCursor('50%')} title="将光标所在行的图片宽度设为 50%">50%</button>
+          <button type="button" className="hex-ed-btn" onClick={() => applyWidthPresetAtCursor('75%')} title="将光标所在行的图片宽度设为 75%">75%</button>
+          <button type="button" className="hex-ed-btn" onClick={() => applyWidthPresetAtCursor(null)} title="将光标所在行的图片宽度恢复为 100%">100%</button>
+        </div>
         <button type="button" className="hex-ed-btn is-ghost" onClick={() => insertSnippet(BILIBILI_SNIPPET)} title="插入安全的 Bilibili 视频嵌入指令">
           <Video size={14} /> B站视频
         </button>
@@ -846,6 +927,14 @@ export function HexEditor({
       <HexStaffPickerModal open={staffOpen} index={hexIndex} onClose={() => setStaffOpen(false)} onInsert={insertSnippet} />
       <HexBookPickerModal open={bookOpen} index={hexIndex} onClose={() => setBookOpen(false)} onInsert={insertSnippet} />
       <HexIotaBuilderModal open={iotaOpen} index={hexIndex} onClose={() => setIotaOpen(false)} onInsert={insertSnippet} />
+      <HexImageCropModal
+        open={cropQueue.length > 0}
+        file={cropQueue[cropIndex] ?? null}
+        queueIndex={cropIndex + 1}
+        queueTotal={cropQueue.length}
+        onCancel={handleCropCancel}
+        onConfirm={handleCropConfirm}
+      />
     </div>
   );
 }
