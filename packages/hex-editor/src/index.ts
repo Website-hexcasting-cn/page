@@ -1,5 +1,6 @@
 export { HexEditor, type HexEditorProps } from './components/HexEditor';
 export { HexStaffPickerModal, HexBookPickerModal, HexIotaBuilderModal } from './components/HexStaffPicker';
+export { HexImageCropModal, type HexImageCropModalProps } from './components/HexImageCropModal';
 export {
   STARTER_DRAFT,
   createEmptyDraft,

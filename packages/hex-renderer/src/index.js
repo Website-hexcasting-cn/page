@@ -65,5 +65,7 @@ export {
   parseBilibiliRef,
   renderBilibiliEmbedHtml,
   escapeRawIframes,
+  parseImageAltWidth,
+  applyImageSizeAttrs,
 } from './blocks.js';
 export { renderHexMarkdown } from './markdown.js';

@@ -779,6 +779,82 @@ export function escapeRawIframes(html) {
   );
 }
 
+const IMAGE_WIDTH_PRESETS = {
+  sm: '35%',
+  md: '60%',
+  lg: '80%',
+  full: '100%',
+};
+
+/**
+ * 安全解析 Markdown 图片 alt 中的宽度修饰语法：`![说明|60%](...)` 或 `![说明|md](...)`。
+ * 仅允许 25%–100% 整数百分比或预设（sm/md/lg/full），拒绝任意 CSS / 脚本 / 越界值。
+ */
+export function parseImageAltWidth(rawAlt) {
+  const raw = String(rawAlt ?? '');
+  const pipeIdx = raw.lastIndexOf('|');
+  if (pipeIdx < 0) return { alt: raw, width: null, preset: null };
+  const altPart = raw.slice(0, pipeIdx).trim();
+  const spec = raw.slice(pipeIdx + 1).trim().toLowerCase();
+  if (!spec) return { alt: raw, width: null, preset: null };
+
+  if (Object.prototype.hasOwnProperty.call(IMAGE_WIDTH_PRESETS, spec)) {
+    return {
+      alt: altPart,
+      width: IMAGE_WIDTH_PRESETS[spec],
+      preset: spec,
+    };
+  }
+
+  const pm = spec.match(/^(\d{1,3})%$/);
+  if (pm) {
+    const pct = Number.parseInt(pm[1], 10);
+    if (Number.isFinite(pct) && pct >= 25 && pct <= 100) {
+      return {
+        alt: altPart,
+        width: `${pct}%`,
+        preset: null,
+      };
+    }
+  }
+
+  return { alt: raw, width: null, preset: null };
+}
+
+/** 将 HTML 中带有合法 `alt="说明|60%"` 的 <img> 标签安全转换为带 `max-width` 样式的标签 */
+export function applyImageSizeAttrs(html) {
+  return String(html ?? '').replace(/<img\b([^>]*)>/gi, (full, attrs) => {
+    const altMatch = attrs.match(/\balt=(["'])([\s\S]*?)\1/i);
+    if (!altMatch) return full;
+    const decodedAlt = altMatch[2]
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&amp;/g, '&');
+    const parsed = parseImageAltWidth(decodedAlt);
+    if (!parsed.width) return full;
+
+    let nextAttrs = attrs.replace(altMatch[0], `alt="${escapeAttr(parsed.alt)}"`);
+    if (/\bstyle=/i.test(nextAttrs)) {
+      nextAttrs = nextAttrs.replace(/\bstyle=(["'])([\s\S]*?)\1/i, (_, q, st) => {
+        const cleaned = st.replace(/max-width\s*:[^;]+;?/gi, '').trim();
+        const sep = cleaned && !cleaned.endsWith(';') ? '; ' : (cleaned ? ' ' : '');
+        return `style=${q}${cleaned}${sep}max-width: ${parsed.width};${q}`;
+      });
+    } else {
+      nextAttrs += ` style="max-width: ${parsed.width};"`;
+    }
+    if (!/\bdata-hex-width=/i.test(nextAttrs)) {
+      nextAttrs += ` data-hex-width="${escapeAttr(parsed.width)}"`;
+    }
+    if (!/\bloading=/i.test(nextAttrs)) {
+      nextAttrs += ' loading="lazy"';
+    }
+    return `<img${nextAttrs}>`;
+  });
+}
+
 const BVID_RE = /^BV[0-9A-Za-z]{10}$/;
 
 function normalizeBiliPage(rawPage) {

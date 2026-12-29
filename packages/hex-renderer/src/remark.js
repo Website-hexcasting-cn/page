@@ -5,6 +5,7 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createHexIndex } from './resolver.js';
+import { escapeAttr } from './escape.js';
 import {
   renderSpellBlockHtml,
   renderStackBlockHtml,
@@ -14,7 +15,16 @@ import {
   parseBilibiliRef,
   renderBilibiliEmbedHtml,
   escapeRawIframes,
+  parseImageAltWidth,
 } from './blocks.js';
+
+function safeImgSrc(url) {
+  const s = String(url ?? '').trim();
+  if (!s) return '';
+  if (/^https?:\/\//i.test(s) || s.startsWith('/') || s.startsWith('./') || s.startsWith('../')) return s;
+  if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(s)) return s;
+  return '';
+}
 
 const SPELL_LANGS = new Set(['hex', 'hexpattern']);
 const SKIP_INLINE_PARENTS = new Set(['code', 'inlineCode', 'html', 'link', 'linkReference', 'definition']);
@@ -82,6 +92,24 @@ function transformChildren(node, index, opts) {
     // 阻止任意原始 <iframe> HTML 节点
     if (child.type === 'html' && typeof child.value === 'string' && /<iframe\b/i.test(child.value)) {
       nextChildren.push({ type: 'text', value: escapeRawIframes(child.value) });
+      continue;
+    }
+
+    // 解析 Markdown 图片安全宽度语法 ![说明|60%](...) / ![说明|md](...)
+    if (child.type === 'image' && typeof child.alt === 'string') {
+      const parsedImg = parseImageAltWidth(child.alt);
+      if (parsedImg.width) {
+        const src = safeImgSrc(child.url);
+        if (src) {
+          const titleAttr = child.title ? ` title="${escapeAttr(child.title)}"` : '';
+          nextChildren.push({
+            type: 'html',
+            value: `<img src="${escapeAttr(src)}" alt="${escapeAttr(parsedImg.alt)}"${titleAttr} style="max-width: ${parsedImg.width};" data-hex-width="${escapeAttr(parsedImg.width)}" loading="lazy" />`,
+          });
+          continue;
+        }
+      }
+      nextChildren.push(child);
       continue;
     }
 
